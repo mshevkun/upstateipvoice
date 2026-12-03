@@ -248,8 +248,17 @@ function citiesAlign(a: string, b: string) {
     return !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a));
 }
 
+const CLOCK_WORD = '(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+const CLOCK_N: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+
 function expandHourShorthand(text: string) {
     return text
+        // "twelve thirty" → 12:30, "1230 to 130" → 12:30 to 1:30
+        .replace(new RegExp('\\b' + CLOCK_WORD + '[\\s-]+(thirty|fifteen|forty[\\s-]?five)\\b', 'gi'), (_, h, m) => (CLOCK_N[fold(h)] ?? h) + ':' + (/thirty/i.test(m) ? '30' : /fifteen/i.test(m) ? '15' : '45'))
+        .replace(/\b(1[0-2]|[1-9])([0-5]\d)\s*(to|-|until)\s*(1[0-2]|[1-9])([0-5]\d)\b/g, '$1:$2 $3 $4:$5')
+        // "close at one" / "out at one" → "close at 1"
+        .replace(new RegExp('\\b(close|closing|leave|out|get out|done|bounce) at ' + CLOCK_WORD + '\\b', 'gi'), (_, v, h) => v + ' at ' + (CLOCK_N[fold(h)] ?? h))
+        .replace(new RegExp('\\b' + CLOCK_WORD + '\\s*(pm|am)\\b', 'gi'), (_, h, ap) => (CLOCK_N[fold(h)] ?? h) + ' ' + ap)
         .replace(/\bat noon\b/gi, 'at 12')
         .replace(/\bm[\s\/\-]f\b/gi, 'monday through friday')
         .replace(/\bm[\s\/\-]th\b/gi, 'monday through thursday')
@@ -276,7 +285,7 @@ export function parseHours(text: string): LocalHint[] {
     const hintSentenceRef = new Map<LocalHint, number>();
     const src = expandHourShorthand(text);
     const namedDaysUsed = /monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon\b|tue\b|wed\b|thu\b|fri\b/i.test(src);
-    const fridayException = /\bfridays? we (?:close|leave|bounce|get out) at|(?:close|leave|bounce|get out) at \d{1,2}(?:\s*(?:am|pm))?(?: on)? fridays?|friday is a short day/i.test(src);
+    const fridayException = /\bfridays? we (?:close|leave|bounce|get out) at|(?:close|leave|bounce|get out) at \d{1,2}(?:\s*(?:am|pm))?(?: on)? fridays?|friday is a short day|\bfridays?\b[^.!?]{0,24}\b(?:out|close|closing|done|leave) at \d|\bfridays? \d{1,2}(?::\d{2})?\s*(?:am|pm)? close/i.test(src);
     const exceptClose = /except (mondays?|tuesdays?|wednesdays?|thursdays?|fridays?) we (?:close|leave|get out) at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(src);
     const namedShort = /(monday|tuesday|wednesday|thursday|friday) is a short day.{0,40}(?:we )?close at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(src);
     const exceptDay = exceptClose ? (DAY_ALIAS[fold(exceptClose[1]).replace(/s$/, '')] || '') : '';
@@ -402,7 +411,9 @@ export function parseHours(text: string): LocalHint[] {
         push('hours.Saturday.open', true, 'Saturday open');
     const friClose = /\bfridays? we (?:close|leave|bounce|get out) at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(src)
         || /(?:close|leave|bounce|get out) at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?: on)? fridays?/i.exec(src)
-        || /friday is a short day.{0,28}close at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(src);
+        || /friday is a short day.{0,28}close at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(src)
+        || /\bfridays?\b[^.!?]{0,24}\b(?:out|close|closing|done|leave) at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(src)
+        || /\bfridays? (\d{1,2})(?::(\d{2}))?\s*(am|pm)? close/i.exec(src);
     if (friClose) {
         const h = Number(friClose[1]);
         const min = friClose[2] || '00';
@@ -484,7 +495,7 @@ export function parseHours(text: string): LocalHint[] {
 
 export function parseLunch(text: string): LocalHint[] {
     const hints: LocalHint[] = [];
-    const t = fold(text);
+    const t = fold(expandHourShorthand(text));
     if (/cover(s|ed)? (the )?phones during lunch|stay open (at|during) lunch|someone stays .{0,20}(desk|phones).{0,12}lunch|stagger(ed)? lunch|front desk covers .{0,20}lunch|dont close (the )?phones (for|at) lunch|do not close (the )?phones (for|at) lunch|eat at the desk|eat in shifts|phones stay (live|open)/.test(t)) {
         hints.push({ field_id: 'hours.lunch', value: 'covered', span: 'covers lunch', precision: 'exact', operation: 'set' });
         return hints;
@@ -501,8 +512,11 @@ export function parseLunch(text: string): LocalHint[] {
         return hints;
     if (closed)
         hints.push({ field_id: 'hours.lunch', value: 'closed', span: 'lunch', precision: 'exact', operation: 'set' });
-    const lunchSentence = sentences(text).find(s => /lunch/i.test(s)) || text;
-    const ranges = parseTimeRanges(lunchSentence).concat(parseTimeRanges(text).filter(r => r.lunch));
+    const norm = expandHourShorthand(text);
+    const lunchSentence = sentences(norm).find(s => /lunch/i.test(s)) || norm;
+    const ranges = parseTimeRanges(lunchSentence).concat(parseTimeRanges(norm).filter(r => r.lunch));
+    if (closed && !ranges.some(r => r.lunch) && /\blunch (?:is )?(?:at )?(?:noon|12)\b/.test(fold(norm)))
+        ranges.push({ start: '12:00', end: '13:00', startMin: 720, endMin: 780, span: 'lunch at noon', lunch: true });
     const short = (r: { startMin: number; endMin: number }) => r.endMin - r.startMin <= 150;
     const lunchRange = ranges.find(r => r.lunch && short(r))
         || ranges.find(r => r.startMin >= 11 * 60 && r.startMin <= 14 * 60 && short(r));
@@ -525,7 +539,19 @@ export function parseLunch(text: string): LocalHint[] {
     return hints;
 }
 
+function relocationTarget(text: string): string {
+    const alt = HINT_CITIES.join('|');
+    const m = text.match(new RegExp('\\b(?:relocat\\w*|moving)\\b[^.!?]{0,60}?\\bto\\s+(?:the\\s+)?(' + alt + ')\\b', 'i'));
+    return m ? m[1] : '';
+}
+
 export function parseCity(text: string): LocalHint[] {
+    const moveTo = relocationTarget(text);
+    if (moveTo) {
+        const titled = moveTo.toLowerCase().replace(/\b\w/g, ch => ch.toUpperCase());
+        const st = /burlington/i.test(moveTo) ? 'VT' : /scranton/i.test(moveTo) ? 'PA' : 'NY';
+        return [{ field_id: 'cityState', value: titled + ', ' + st, span: 'relocating to ' + moveTo, precision: 'exact', operation: 'set' }];
+    }
     const history = /associate in|worked in|used to|for (?:\w+|\d+) years in|grew up in|trained in|been an associate in|spent .{0,20} in/i;
     const ST = 'NY|New York|PA|Pennsylvania|VT|Vermont|NJ|New Jersey|CT|Connecticut|MA|Massachusetts';
     const city = "([A-Z][A-Za-z'-]+(?:\\s+[A-Z][A-Za-z'-]+){0,2})";
@@ -560,7 +586,14 @@ export function parseCity(text: string): LocalHint[] {
         hits.push({ city, state: (m[2] || '').trim(), span: m[0] });
     }
     while ((m = planIs.exec(text))) {
-        const city = m[1].replace(/\s+(addition|office|plan).*$/i, '').replace(/^(the|a|an)\s+/i, '').trim();
+        let city = m[1].replace(/\s+(addition|office|plan).*$/i, '').replace(/^(the|a|an)\s+/i, '').trim();
+        // "this plan is for our expansion into Troy" — keep only a real place name.
+        if (!/^[A-Z]/.test(city)) {
+            const known = sentenceNamedCity(city);
+            if (!known)
+                continue;
+            city = known.replace(/\b\w/g, ch => ch.toUpperCase());
+        }
         if (!city || /^(my|our|existing|same|new|old|this)\b/i.test(city) || NOT_CITY.test(city))
             continue;
         hits.push({ city, state: '', span: m[0] });
@@ -568,6 +601,12 @@ export function parseCity(text: string): LocalHint[] {
     const addingIn = /\badding (?:a |an |one )?(?:office )?in\s+([A-Z][A-Za-z'-]+)|\badding (?:a |an )?([A-Z][A-Za-z'-]+),|\badding (?:a |an |one )?([A-Z][A-Za-z'-]+) (?:office|location)/gi;
     while ((m = addingIn.exec(text))) {
         hits.push({ city: (m[1] || m[2] || m[3] || '').trim(), state: '', span: m[0] });
+    }
+    // "our expansion into Troy" / "the Troy expansion" names the office this plan is for.
+    const expansion = new RegExp('\\bexpan(?:sion|ding) (?:in)?to (?:the )?(' + HINT_CITIES.join('|') + ')\\b|\\b(' + HINT_CITIES.join('|') + ') expansion\\b', 'i').exec(text);
+    if (expansion) {
+        const name = (expansion[1] || expansion[2]).toLowerCase().replace(/\b\w/g, ch => ch.toUpperCase());
+        hits.push({ city: name, state: '', span: 'adding ' + expansion[0] });
     }
     const generic = /\bin\s+([A-Z][A-Za-z .'-]{1,32}),\s*(NY|New York|PA|Pennsylvania|VT|Vermont|NJ|New Jersey|CT|MA|NH|ME)\b/g;
     while ((m = generic.exec(text))) {
@@ -686,6 +725,8 @@ export function parseRoster(text: string): LocalHint[] {
             || t.match(/(\d+|one|two|three|four) at (?:the )?(?:front|desk)/)
             || t.match(/(\d+|one|two|three|four) front-desk people/)
             || t.match(/count (\d+|one|two|three|four) receptionists?/)
+            || t.match(/(\d+|one|two|three|four) solo (?:receptionists?|front desk)/)
+            || t.match(/\b(\d+|one|two|three|four) (?:front )?desk(?: staff| people| girls| persons?)?\b(?! ?phones?| ?handsets?| ?lines?)/)
             || (/front|desk|phone/.test(t) ? t.match(/(\d+|one|two|three|four) girls?\b/) : null);
         if (rec) {
             const n = parseNumberWord(rec[1]);
@@ -697,7 +738,8 @@ export function parseRoster(text: string): LocalHint[] {
         else if (/my wife works the front|one main receptionist|one person at the front|that is reception, one person|one person checks patients in|one girl up front|one front desk person/.test(t)
             || /my (daughter|son|wife|husband|niece|nephew) answers/.test(t)
             || /daughter answers the phones/.test(t)
-            || /(shes|she is|hes|he is) the only one/.test(t) && /front|desk|phone/.test(t))
+            || /(shes|she is|hes|he is) the only one/.test(t) && /front|desk|phone/.test(t)
+            || /\bjust me (at|on) (the )?(front )?(desk|front|phones?)\b|\bsolo (receptionist|reception|front desk|desk)\b/.test(t))
             add('teams.reception.count', 1, 'front desk');
         else {
             const recAlt = t.match(/(\d+|one|two|three|four) front(?: desk)?/)
@@ -870,12 +912,12 @@ export function parseLanguages(text: string): LocalHint[] {
         return [{ field_id: 'languages.decision', value: 'none', span: 'Spanish not staffed', precision: 'exact', operation: 'set' }];
     const langNames = ['spanish', 'french', 'chinese', 'mandarin', 'cantonese', 'arabic', 'russian', 'portuguese', 'korean', 'hindi', 'italian', 'polish', 'yiddish'];
     const deniedLang = (name: string) => mentions(text, new RegExp('\\b' + name + '\\b', 'i'), { scopes: ['negated'] }).length > 0
-        || new RegExp('\\b(?:not|no|dont (?:do|speak|need|offer|have)|do not (?:do|speak|need|offer))\\s+' + name + '\\b').test(t);
+        || new RegExp('\\b(?:not|no|dont (?:do|speak|need|offer|have|route|want|add)|do not (?:do|speak|need|offer|route|want|add))\\s+(?:a\\s+)?' + name + '\\b').test(t);
     const spokenNames = [...t.matchAll(new RegExp('\\b(' + langNames.join('|') + ')\\b', 'g'))]
         .map(m => m[1])
         .filter(name => !deniedLang(name));
     const uniqueSpoken = [...new Set(spokenNames)];
-    if ((/english is enough|english only|do not need spanish|english, no spanish|no spanish|dont (do|speak|need|offer|have) spanish|do not (do|speak|need|offer) spanish/.test(t) || /^english\.?$/.test(t)) && uniqueSpoken.length === 0 && !/speak spanish|bilingual|spanish-speaking|speaks spanish/.test(t))
+    if ((/english is enough|english only|do not need spanish|english, no spanish|no spanish|dont (do|speak|need|offer|have|route|want|add) spanish|do not (do|speak|need|offer|route|want|add) spanish/.test(t) || /^english\.?$/.test(t)) && uniqueSpoken.length === 0 && !/speak spanish|bilingual|spanish-speaking|speaks spanish/.test(t))
         return [{ field_id: 'languages.decision', value: 'none', span: 'English is enough', precision: 'exact', operation: 'set' }];
     const wantsSpanish = uniqueSpoken.includes('spanish') || (/bilingual|speaks spanish|spanish during|spanish-speaking/.test(t) && !deniedLang('spanish'));
     const otherLang = uniqueSpoken.find(name => name !== 'spanish');
@@ -915,7 +957,7 @@ export function parsePMS(text: string): LocalHint[] {
     let cleaned = text;
     for (const name of ANSWERING_SERVICES)
         cleaned = cleaned.replace(new RegExp('\\b' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi'), ' ');
-    cleaned = cleaned.replace(/answering service(?: called| named)?/gi, ' ');
+    cleaned = cleaned.replace(/answering service(?: called| named)?/gi, ' ').replace(/\bchiro[\s-]+touch\b/gi, 'ChiroTouch');
     const brands = [...PMS_DENTAL, ...PMS_EYE, ...PMS_OTHER].sort((a, b) => b.length - a.length);
     for (const name of brands) {
         const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1107,14 +1149,14 @@ export function parseOpening(text: string): LocalHint[] {
     }
     if (/build-?out|still building|construction/.test(t))
         hints.push({ field_id: 'opening.construction', value: 'build-out', span: 'build-out', precision: 'exact', operation: 'set' });
-    if (/published number has to stay|keep (our |the )?(current |published )?number|no new number|not getting a new number|not a new number|dont give me a new number|do not give me a new number|dont issue (me )?a new number|same patients,? same number|\bsame number\b|keep (our |the )?(current |published )?\d{3}|same \d{3}\b|old number|still (dial|call|use) (the )?(old number|\d{3})|already on (google|yelp|facebook|(the |our )?website)|number (is )?already on|on the (door|website|google|magnets)|on the magnets|google (business )?(listing|profile)|listing has the \d{3}|has the \d{3}/.test(t)
+    if (/published number has to stay|keep (our |the )?(current |published )?number|no new number|not getting a new number|not a new number|dont give me a new number|do not give me a new number|dont issue (me )?a new number|same patients,? same number|\bsame number\b|keep (our |the )?(current |published )?\d{3}|same \d{3}\b|old number|still (dial|call|use) (the )?(old number|\d{3})|already on (google|yelp|facebook|(the |our )?website)|number (is )?already on|on the (door|website|google|magnets)|on the magnets|google (business )?(listing|profile)|listing has the \d{3}|has the \d{3}|keep [a-z ]{0,24}(digits|line)\b|same (published )?(digits|line|number)|number [a-z ]{0,24}(stays|has to stay|must stay|will stay|stay the same)|number stays/.test(t)
         && !/not the same number|new number for (the )?(new |second )?(office|location)|new number for [a-z]|dont port|do not port|not porting|fresh number/.test(t))
         hints.push({ field_id: 'opening.numbers', value: 'porting', span: 'keep number', precision: 'exact', operation: 'set' });
     else if (/new (phone )?number|not porting|dont port|do not port|fresh number|brand new number/.test(t) && !/no new number|not getting a new number|not a new number|dont give me a new number|do not give me a new number|dont issue (me )?a new number/.test(t))
         hints.push({ field_id: 'opening.numbers', value: 'new', span: 'new number', precision: 'exact', operation: 'set' });
     else if (/\bport(?:ing|ed)?\b|keep .{0,20}number/.test(t) && !/dont port|do not port|not porting/.test(t))
         hints.push({ field_id: 'opening.numbers', value: 'porting', span: 'port', precision: 'heuristic', operation: 'set' });
-    const rooms = t.match(/(\d+|one|two|three|four|five|six|seven|eight) (?:treatment |exam |dental )?(rooms?|chairs?|operatories|operatory)/)
+    const rooms = t.match(/(\d+|one|two|three|four|five|six|seven|eight) (?:treatment |exam |dental )?(rooms?|chairs?|operatories|operatory|bays?)/)
         || t.match(/(\d+|one|two|three|four|five|six|seven|eight) ops\b/);
     if (rooms) {
         const n = parseNumberWord(rooms[1]);
@@ -1135,15 +1177,15 @@ export function parseOpening(text: string): LocalHint[] {
         hints.push({ field_id: 'opening.precision', value: 'month', span: monthOnly[0], precision: 'exact', operation: 'set' });
     }
     const notAdding = /not adding|not a second (office|location)|relocating|taking over/.test(t);
-    const addingCue = /opening a (ninth|second|third|2nd|3rd)|eight offices already|ninth office|already have .{0,20}offices|opening another|i am adding|adding the |adding a |adding one in|we(?:re| are) adding|already have .{0,60} adding |adding [a-z]+, already have/.test(t)
+    const addingCue = /\bexpansion\b|\bexpanding (in)?to\b|opening a (ninth|second|third|2nd|3rd)|eight offices already|ninth office|already have .{0,20}offices|opening another|i am adding|adding the |adding a |adding one in|we(?:re| are) adding|already have .{0,60} adding |adding [a-z]+, already have/.test(t)
         || new RegExp('\\badding (?:a |an |one )?(?:' + HINT_CITIES.join('|') + ')\\b').test(t)
         || /already own/.test(t) && /this (plan|blueprint) is/i.test(t)
         || /this plan is (the )?[a-z]/i.test(t);
-    const saysOpening = (/\b(opening|launching)\b/.test(t) || /new (dental |eye |vision )?practice|new (vision|eye|dental) office|another new office/.test(t))
+    const saysOpening = (/\b(opening|launching)\b/.test(t) || /new (dental |eye |vision )?practice|new (vision|eye|dental) office|another new office|\bbrand new [a-z ]{0,24}(office|practice|clinic)|open (our|the) doors/.test(t))
         && !/not opening|not a (brand )?new opening/.test(t);
     if (addingCue && !notAdding)
         hints.push({ field_id: 'mode', value: 'adding', span: 'adding', precision: 'exact', operation: 'set' });
-    else if (/existing|already have|weve had|we have had|ive had|been open|been around|in business for|already open|open for years|for years|for (twenty|thirty|forty|fifty|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|many) years|had this|been here (forever|for years|\d)|replacing (our |the )?(old )?phone|replace (our |the )?(old )?phone|fixing (our |the )?phones?|fix (our |the )?phones?|keep (our |the )?(current |published )?number|port it|we bought|bought .{0,48}(old )?(office|practice)|took over .{0,40}(office|practice)|acquired .{0,40}(office|practice)|old place|phones suck|phones are garbage|phones are terrible|taking over|relocating/.test(t)
+    else if (/existing|already have|weve had|we have had|ive had|been open|been around|in business for|already open|open for years|for years|for (twenty|thirty|forty|fifty|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|many) years|had this|been here (forever|for years|\d)|replacing (our |the )?(old )?phone|replace (our |the )?(old )?phone|fixing (our |the )?phones?|fix (our |the )?phones?|keep (our |the )?(current |published )?number|port it|we bought|bought .{0,48}(old )?(office|practice)|took over .{0,40}(office|practice)|acquired .{0,40}(office|practice)|old place|phones suck|phones are garbage|phones are terrible|taking over|relocating|\bimproving\b|current setup|inherited|acquired (the )?(patient )?(charts|patients)|number stays|moving (the |our )?(practice|office) from/.test(t)
         && !saysOpening)
         hints.push({ field_id: 'mode', value: 'improving', span: 'existing', precision: 'heuristic', operation: 'set' });
     else if (saysOpening && !/already open|been open|open for years|for years|existing|already have|opening a (ninth|second)|opening another|do not call this a brand new|offices exist|replacing (our |the )?(old )?phone|taking over|relocating/.test(t))
@@ -1158,7 +1200,12 @@ export function parseOpening(text: string): LocalHint[] {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'med spa', precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'specialtyDetail', value: 'Med spa', span: 'med spa', precision: 'exact', operation: 'set' });
     }
-    else if (/physical therap|\bpt clinic\b|\bsolo pt\b|\bpt in \w/.test(t)) {
+    else if (/\bvein\b|vascular|other healthcare|other specialty/.test(t) && !/\bdental\b|dentist|eye care|optometr/.test(t)) {
+        hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'other', precision: 'exact', operation: 'set' });
+        if (/\bvein\b|vascular/.test(t))
+            hints.push({ field_id: 'specialtyDetail', value: 'Vein care', span: 'vein', precision: 'exact', operation: 'set' });
+    }
+    else if (/physical therap|physiotherap|\brehab\b|\bpt (clinic|practice|office)\b|\bsolo pt\b|\bpt in \w/.test(t)) {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'physical therapy', precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'specialtyDetail', value: 'Physical therapy', span: 'physical therapy', precision: 'exact', operation: 'set' });
     }
@@ -1170,7 +1217,7 @@ export function parseOpening(text: string): LocalHint[] {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'primary care', precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'specialtyDetail', value: /internal/.test(t) ? 'Internal medicine' : 'Primary care', span: 'primary care', precision: 'exact', operation: 'set' });
     }
-    else if (/dermatolog/.test(t)) {
+    else if (/dermatolog|\bderm\b/.test(t)) {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'dermatology', precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'specialtyDetail', value: 'Dermatology', span: 'dermatology', precision: 'exact', operation: 'set' });
     }
@@ -1182,9 +1229,12 @@ export function parseOpening(text: string): LocalHint[] {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'family medicine', precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'specialtyDetail', value: 'Family medicine', span: 'family medicine', precision: 'exact', operation: 'set' });
     }
-    else if (/\bdental\b|dentist|orthodont|\bortho\b/.test(t) && !/eye (care|office)|optometr/.test(t) && !/not (a |an )?dental/.test(t))
+    else if (/\bdental\b|dentist|orthodont|\bortho\b|\bmolars?\b/.test(t) && !/eye (care|office)|optometr/.test(t) && !/not (a |an )?dental/.test(t)) {
         hints.push({ field_id: 'specialty', value: 'Dental', span: 'dental', precision: 'exact', operation: 'set' });
-    else if (/\bfamily eye\b|eye care|eye (place|office|practice)|optometr|ophthalm|vision (office|care|practice|center)/.test(t))
+        if (/pediatric dent|paediatric dent|kids dent/.test(t))
+            hints.push({ field_id: 'specialtyDetail', value: 'Pediatric dentistry', span: 'pediatric dental', precision: 'exact', operation: 'set' });
+    }
+    else if (/\bfamily eye\b|eye care|eye (place|office|practice)|optometr|ophthalm|vision (office|care|practice|center)|\bvision\b(?! (insurance|plan|benefit))|\bretina|\bopticians?\b|\boptical\b/.test(t))
         hints.push({ field_id: 'specialty', value: 'Eye care', span: 'eye', precision: 'exact', operation: 'set' });
     return hints;
 }
@@ -1215,11 +1265,11 @@ export function parseRouting(text: string): LocalHint[] {
     // Missed-call voicemail is busy fallback. Do not look past this sentence into "after hours voicemail".
     const missGoesToMailbox = /if she misses[^.!?]{0,50}(take a )?(voicemail|message)\b|\bvoicemail if she misses/.test(t);
     const orderedRing = (
-        /ring .{0,40}first,? then|senior .{0,24}first|senior.{0,20}then.{0,20}junior|ring senior.{0,20}then|one then the other|one then the next|then the other if she misses|then junior|ring(?:ing)? (?:them |the phones )?in order|(?:calls|phones) cascade|go down the list|dont ring all|do not ring all|stagger (?:the )?(?:phones|them|calls|lines)|hunt (?:the )?(?:phones|calls|lines)/.test(t)
+        /ring .{0,40}first,? then|senior .{0,24}first|senior.{0,20}then.{0,20}junior|ring senior.{0,20}then|one then the other|one then the next|then the other if she misses|then junior|ring(?:ing)? (?:them |the phones )?in order|(?:calls|phones) cascade|go down the list|dont ring all|do not ring all|stagger (?:the )?(?:phones|them|calls|lines)|hunt (?:the )?(?:phones|calls|lines)|one after (?:another|the other)|one at a time|\bhunt\b|\bstagger(?:ed)?\b(?! lunch)|\bring order\b|seconds (?:apart|later)/.test(t)
         || (/\bin order\b/.test(t) && !/\bin order to\b/.test(t))
     ) && !missGoesToMailbox;
     if (
-        /both (receptionists|phones|lines).{0,30}ring|ring at the same time|whoever gets it|whoever is free|grabs it|blast (all )?(the )?phones|all the phones at once|both lines should ring together|both (can )?pick up at once|pick up at once|they can both pick up/.test(t)
+        /both (receptionists|phones|lines).{0,30}ring|ring at the same time|whoever gets it|whoever is free|grabs it|blast (all )?(the )?phones|all the phones at once|both lines should ring together|both (can )?pick up at once|pick up at once|they can both pick up|\bblast\b|simultaneous|ring (?:them |all |both )?together|(?:phones?|lines?|desks?) [a-z ]{0,20}ring together|all at once|(?:ring|pick up|lines?|phones?)[a-z ]{0,20}same time/.test(t)
         && !orderedRing
         && !/dont blast|do not blast|dont ring all|do not ring all/.test(t)
     )
@@ -1247,11 +1297,16 @@ export function parseRouting(text: string): LocalHint[] {
     }
     if (/when they'?re slammed|when they are slammed|ai overflow|let the robot/.test(t) && !/work mobile|work phone/.test(t))
         add('busy.kind', 'assistant', 'ai overflow');
-    else if (/wait (about )?(a minute|sixty seconds)|let (them|the caller|callers) wait|queue with hold|put (them|callers) in a (short )?queue|hold music/.test(t)
-        && !/hate hold|no hold music|dont want hold|dont (want|use) (the )?hold/.test(t))
+    else if ((/wait (about )?(a minute|sixty seconds)|let (them|the caller|callers) wait|queue with hold|put (them|callers) in a (short )?queue|hold music/.test(t) || /\b(?:in|into) a (?:short )?queue|\bqueue (?:them|callers|the caller|calls|then|if|when)\b|\b(?:busy|on the phone|slammed|both)\b[a-z ,]{0,40}\bqueue\b|\bqueue\b[a-z ]{0,10}\bbusy\b/.test(t))
+        && !/hate hold|no hold music|dont want hold|dont (want|use) (the )?hold|\bno queue|(not|dont|do not|never)\b[^.!?]{0,50}\bqueue/.test(t))
         add('busy.kind', 'queue', 'wait');
     else if (/try the office manager next|try troy|overflow/.test(t) && /miss|busy|does not answer|thirty seconds/.test(t))
         add('busy.kind', 'backup', 'overflow');
+    else if (/(?:roll|send|ring|try|go|goes|forward|bounce)s? (?:it |them |calls |over )?(?:to )?(?:the )?(?:office )?manager|(?:office )?manager (?:is )?(?:the )?backup|backup (?:is )?(?:the )?(?:office )?manager/.test(t)
+        && /miss|busy|slammed|backup|on the (phone|other line)/.test(t)) {
+        add('busy.kind', 'backup', 'manager backup');
+        add('busy.backup', 'admin', 'manager backup');
+    }
     else if (/take a message|take a voicemail/.test(t) && /busy|with patients|if both|if nobody|already on a call|other line|slammed|misses the call|if she misses|misses it/.test(t)
         && !/wait|queue|hold music/.test(t)
         || /missed calls?.{0,40}voicemail/.test(t)
@@ -1276,14 +1331,17 @@ export function parseRouting(text: string): LocalHint[] {
     const serviceBrand = ANSWERING_SERVICES.find(name => new RegExp('\\b' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(text));
     if ((/live answering service|after hours.{0,40}answering service|answering service called|(?:^|[^.!?])\s*an answering service/.test(t)
         || /\bafter hours answering service\b/.test(t)
-        || (serviceBrand && /after hours|when (we |they |the office )?clos|overnight|evenings/.test(t))
+        || /\blive (?:answering )?(?:service|crew|operators?|people)\b|\banswering (?:crew|operators?|team)\b/.test(t)
+        || (serviceBrand && /after hours|when (we |they |the office )?clos|overnight|evenings|nights?|weekends?|service/.test(t))
         || /after hours we use [a-z0-9 .'-]{2,40}/.test(t) && serviceBrand)
         && !/\b(?:not|no|never|dont|don't)\b.{0,24}\banswering service\b|\banswering service\b.{0,16}\b(?:not|no)\b|dropped|no longer (use|using|with)|switched off|cancelled|used to (use|have)|got rid of|formerly/.test(t))
         add('after.kind', 'service', serviceBrand || 'answering service');
     else if (/ai receptionist.{0,40}after hours|after hours.{0,40}ai receptionist/.test(t))
         add('after.kind', 'assistant', 'ai after hours');
-    else if (/after hours.{0,80}(play information|information(?: recording)?(?: and| then)? hang|information then hang)|play (our |the )?hours and hang|just play our hours|after hours.{0,40}no voicemail|after hours.{0,40}hang up|hang up.{0,40}play (the |our )?hours|play (the |our )?hours.{0,40}hang|dont take a message/.test(t)
+    else if ((/after hours.{0,80}(play information|information(?: recording)?(?: and| then)? hang|information then hang)|play (our |the )?hours and hang|just play our hours|after hours.{0,40}no voicemail|after hours.{0,40}hang up|hang up.{0,40}play (the |our )?hours|play (the |our )?hours.{0,40}hang|dont take a message/.test(t)
         && /after hours|hang up|play (the |our )?hours/.test(t))
+        || (/\b(?:information|info|hours) (?:recording|message|announcement)\b|\brecording (?:with|of) (?:our |the )?hours\b|play (?:a |the )?recording/.test(t)
+            && /after|clos|night|no mailbox|not (?:a )?(?:vm|voicemail)/.test(t)))
         add('after.kind', 'information', 'after hours information');
     else if ((/after hours.{0,40}(voicemail|message|\bvm\b|mailbox)|next-business-day voicemail|when (we are |they call )?closed.{0,20}(voicemail|message|\bvm\b|mailbox)/.test(t)
         || /after hours, next-business-day voicemail/.test(t)
@@ -1295,8 +1353,10 @@ export function parseRouting(text: string): LocalHint[] {
         || /night(?:time| time)? (voicemail|\bvm\b|mailbox)/.test(t)
         || /night (voicemail|\bvm\b|mailbox)/.test(t)
         || /(just )?(voicemail|\bvm\b|mailbox) after hours/.test(t)
-        || /now just (vm|voicemail|mailbox)/.test(t))
-        && !/no after-?hours voicemail|not after-?hours voicemail|not (a )?voicemail|no mailbox|not (a )?mailbox|dont (want|use|need) after-?hours voicemail|live answering service|dont take a message|do not take a message|hang up|play (the |our )?hours|let it ring/.test(t))
+        || /now just (vm|voicemail|mailbox)/.test(t)
+        || /\b(?:nights?|at night|overnight|evenings?|when (?:we are |were |the office is )?closed|after close)\b[a-z ,]{0,30}\b(?:voicemail|vm|mailbox)\b/.test(t)
+        || /\b(?:voicemail|vm)\b (?:at |on )?(?:nights?|overnight|evenings?|when closed|closed|after close)\b/.test(t))
+        && !/no after-?hours voicemail|not after-?hours voicemail|not (a )?voicemail|not (a )?vm\b|no vm\b|no mailbox|not (a )?mailbox|dont (want|use|need) after-?hours voicemail|live answering service|dont take a message|do not take a message|hang up|play (the |our )?hours|let it ring/.test(t))
         add('after.kind', 'message', 'after hours voicemail');
     return hints;
 }

@@ -7,6 +7,10 @@ import { nextQuestion, repairFusionConflicts } from './questions';
 import { scrubAckNotice, scrubPii } from './scrub';
 import type { Chip, Fact, InterpreterIntent, InterpreterResponse, NextQuestion } from './types';
 
+// An owner offering patient identifiers. Nothing from it is kept, and the owner is told why.
+const PHI_OFFER = /\b(names?|dates? of birth|birth ?dates?|birthdays?|dobs?|social security|ssns?|charts?|medical records?)\b[^.!?]{0,30}\b(of )?(our |my |the )?patients?\b|\bpatients?'? (names|list|records|charts|birthdays|dates of birth)\b/i;
+const PHI_WORDS = /\b(dates? of birth|birth ?dates?|birthdays?|dob|ssns?|social security|patient names?|medical records?)\b/i;
+
 const MULTI_SITE = /\b(second|another|third|both|two|three|multiple) (offices|office|locations|location|sites|site)\b|\b(two|three|four|2|3|4) (offices|locations)\b/;
 
 export function interpretTurn(opts: {
@@ -36,7 +40,8 @@ export function interpretTurn(opts: {
     const advice = wantsAdvice(userText) && !/\b(we('| wi)?ll (go with|use|do)|lets (go with|do)|i want|we want|set (it|that) up)\b/i.test(userText.replace(/['’]/g, ''));
     const adviceField = advice ? adviceTopicFor(userText, opts.question?.id || null) : '';
     const updates = advice ? merged0.filter(u => u.field_id !== adviceField && !(adviceField === 'after.kind' && /^after\./.test(u.field_id))) : merged0;
-    const unmapped = [...(opts.interpreter.unmapped_facts || [])].map(s => scrubPii(s).text).filter(Boolean);
+    const phiOffer = PHI_OFFER.test(userText);
+    const unmapped = [...(opts.interpreter.unmapped_facts || [])].map(s => scrubPii(s).text).filter(s => !!s && !PHI_WORDS.test(s));
     const folded = userText.toLowerCase();
     if (/appointment/.test(folded))
         unmapped.push('appointment calls');
@@ -74,6 +79,8 @@ export function interpretTurn(opts: {
         const here = nextPlan.policy.cityState ? 'the ' + nextPlan.policy.cityState.replace(/,.*$/, '') + ' office' : 'one office';
         ack += ' One thing up front: I plan one office at a time, so this plan covers ' + here + '. I noted the shared number and location choice for your installer, and you can plan each other location the same way.';
     }
+    if (phiOffer && !cleaned.removed)
+        ack = "Please don't send patient names or birth dates. I don't need them to plan your phones, and I don't store them. " + ack.replace(PHI_WORDS, 'patient details');
     if (cleaned.removed) {
         const notice = scrubAckNotice(cleaned.kinds);
         if (notice && !ack.includes(notice))

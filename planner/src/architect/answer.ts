@@ -88,7 +88,9 @@ export function headCount(text: string, team?: 'reception' | 'clinical' | 'admin
     }
     if (counted)
         return total;
-    const first = usual.split(/\s+/).length <= 6 ? usual.match(new RegExp('\\b' + NUM + '\\b')) : null;
+    // "Four rooms." / "two phones" count things, not people.
+    const thingCount = new RegExp('\\b' + NUM + '\\s+(?:treatment |exam |dental )?(rooms?|chairs?|ops|operatories|bays?|phones?|lines?|handsets?|days?|hours?|weeks?|months?|years?|locations?|offices?|numbers?|seconds?|minutes?)\\b').test(usual);
+    const first = usual.split(/\s+/).length <= 6 && !thingCount ? usual.match(new RegExp('\\b' + NUM + '\\b')) : null;
     if (first) {
         const n = num(first[1]);
         if (n != null && !/^an?$/.test(first[1]))
@@ -200,7 +202,9 @@ export function looksLikePracticeName(raw: string) {
     const titled = parts.every(w => /^[A-Z0-9&'’-]/.test(w) || /^(of|and|the|at|on|for|&)$/.test(w));
     const suffix = /\b(dental|dentistry|orthodontics?|smiles?|vision|eye|optometry|medical|medicine|pediatrics?|health|care|clinic|family|associates|group|practice|chiropractic|therapy|wellness|center|centre|dermatology|podiatry|ob\/?gyn|md|dds|pc|pllc|llc)\b/i.test(name);
     return !!name.trim() && parts.length <= 7 && titled && !/[.?!,;:]/.test(name.trim()) && (parts.length >= 2 || suffix)
-        && !/\b(we|our|i|my|office|location|addition|only|english|spanish|receptionists?|doctors?|plan)\b/i.test(name);
+        && !/\b(we|our|i|my|office|location|addition|only|english|spanish|receptionists?|doctors?|plan)\b/i.test(name)
+        // A bare specialty ("Dental.", "Eye care") is the kind of practice, not its name.
+        && !/^(dental|dentistry|orthodontics?|eye( care)?|vision|optometry|medical|medicine|pediatrics?|chiropractic|physical therapy|dermatology|podiatry|med spa|family medicine|primary care)$/i.test(name.trim());
 }
 
 export function answerCurrentQuestion(question: NextQuestion | null, text: string, plan: Plan, facts: Record<string, Fact> = {}): ScopedAnswer {
@@ -242,13 +246,16 @@ export function answerCurrentQuestion(question: NextQuestion | null, text: strin
 
     // 2. The question's own vocabulary.
     switch (longDump && !/^teams\./.test(id) ? '' : id) {
-        case 'mode':
-            set('mode', enumFrom(t, [
-                [/(?<!not an? |not )\b(adding|second|another) (office|location)\b|\badding (a|an|another|one|[A-Z]?[a-z]+ (office|location))\b|\bim adding\b|\bi am adding\b/, 'adding'],
-                [/\b(existing|already|been open|years|established|current|switch|replace|improv)/, 'improving'],
+        case 'mode': {
+            // "We are not improving an old office, we are opening…" — drop the negated clause first.
+            const tm = t.replace(/\b(?:not|no longer|never|isnt|arent)\s+(?:an?\s+|the\s+)?(?:grand\s+|brand\s+new\s+|new\s+)?(?:improving|existing|opening|adding|starting|second|another|office|practice)\b[^,.;!?]*/g, ' ');
+            set('mode', enumFrom(tm, [
+                [/(?<!not an? |not )\b(adding|second|another) (office|location)\b|\badding (a|an|another|one|[A-Z]?[a-z]+ (office|location))\b|\bim adding\b|\bi am adding\b|\bexpan(sion|ding)\b|\bsatellite\b|(?<!not )\badding\b(?! (it|that|this|more|nothing))/, 'adding'],
+                [/\b(existing|already|been open|years|established|current|switch|replace|improv|taking over|took over|bought|acquired|inherit|relocat)/, 'improving'],
                 [/\b(opening|starting|start up|startup|brand new|new (practice|office)|build)/, 'opening']
             ]));
             break;
+        }
         case 'name': {
             const name = raw
                 .replace(/^(it'?s|its|we'?re|we are|the practice is|the office is|called|it is called|our name is|name is|this is|i own|i have|i run)\s+/i, '')

@@ -1046,13 +1046,15 @@ export const fields: FieldDef[] = [
             const start = normalizeTime(value);
             if (!start)
                 return p;
-            const someWeekdayStated = p.hours.days.slice(0, 5).some(d => d.stated === true || !!(d.start && d.end));
+            // A weekday the owner said is closed stays closed ("closed Wednesdays, otherwise nine to five").
+            const statedClosed = (d: typeof p.hours.days[number]) => d.stated === true && d.open === false && !(d.start && d.end);
+            const someWeekdayStated = p.hours.days.slice(0, 5).some(d => !statedClosed(d) && (d.stated === true || !!(d.start && d.end)));
             return {
                 ...p,
                 hours: {
                     ...p.hours,
                     days: p.hours.days.map((d, i) => {
-                        if (i >= 5)
+                        if (i >= 5 || statedClosed(d))
                             return d;
                         if (someWeekdayStated && !(d.stated || (d.start && d.end)))
                             return d;
@@ -1075,13 +1077,15 @@ export const fields: FieldDef[] = [
             const end = normalizeTime(value);
             if (!end)
                 return p;
-            const someWeekdayStated = p.hours.days.slice(0, 5).some(d => d.stated === true || !!(d.start && d.end));
+            // A weekday the owner said is closed stays closed ("closed Wednesdays, otherwise nine to five").
+            const statedClosed = (d: typeof p.hours.days[number]) => d.stated === true && d.open === false && !(d.start && d.end);
+            const someWeekdayStated = p.hours.days.slice(0, 5).some(d => !statedClosed(d) && (d.stated === true || !!(d.start && d.end)));
             return {
                 ...p,
                 hours: {
                     ...p.hours,
                     days: p.hours.days.map((d, i) => {
-                        if (i >= 5)
+                        if (i >= 5 || statedClosed(d))
                             return d;
                         if (someWeekdayStated && !(d.stated || (d.start && d.end)))
                             return d;

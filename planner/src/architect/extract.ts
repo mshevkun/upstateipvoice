@@ -805,6 +805,20 @@ export function mergeInterpreterUpdates(
             return false;
         if (u.field_id === 'name' && u.operation === 'set' && !looksLikePracticeName(String(u.value || '')))
             return false;
+        // "We are not improving an old office" must not become mode=improving.
+        if (u.operation === 'set' && typeof u.value === 'string' && /^[a-z_]{4,}$/.test(u.value)
+            && new RegExp('\\b(?:not|no|never|isnt|arent)\\s+(?:an?\\s+)?' + u.value.replace(/_/g, ' ') + '\\b').test(folded))
+            return false;
+        // "Do not put the office manager down as the urgent doctor" rules out the manager. It does not
+        // wipe a team the owner already gave (the doctor). Only drop a team when the owner negates that team.
+        if (/\.team$/.test(u.field_id) && (u.operation === 'clear' || u.operation === 'uncertain' || (u.operation === 'set' && u.value == null))
+            && facts[u.field_id]?.status === 'confirmed') {
+            const current = String(facts[u.field_id]?.value || '');
+            const negated = [...folded.matchAll(/\b(?:not|dont|do not|never|isnt|is not)\b(?: \w+){0,4}? (?:the )?(office manager|manager|admin\w*|billing|biller|front desk|receptionists?|reception|desk|doctors?|dentists?|clinicians?|hygienists?|optometrists?)\b/g)]
+                .map(m => /manager|admin|bill/.test(m[1]) ? 'admin' : /front|recep|desk/.test(m[1]) ? 'reception' : 'clinical');
+            if (negated.length && !negated.includes(current))
+                return false;
+        }
         const answersQuestion = questionFields.has(u.field_id);
         const shortReply = folded.split(/\s+/).filter(Boolean).length <= 12;
         if (!productLawKeeps(u, extra, folded, text, facts, answersQuestion))
