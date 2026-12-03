@@ -55,7 +55,19 @@ scripts/qa-blog.js
 # Support Figma sources — never deploy
 images/SUPPORT/
 planner/.audit-build/
+planner/.announce-build/
+planner/.brain-build/
+planner/.design-build/
+planner/.eval-brain-build/
+planner/.live20-build/
+planner/.probe-build/
+planner/.stress-build/
+planner/.walk-build/
 planner/.tmp/
 planner/.tmp-audit-debug/
 planner/.test-build/
 .claude/
+
+# Local Blender / design scratch — never deploy
+assets/female_maquette/
+design-references/
