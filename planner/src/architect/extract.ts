@@ -1,3 +1,4 @@
+import { looksLikePracticeName, menuOptions } from './answer';
 import { parseOwnerText, valueGroundedInText, type Precision } from './parse';
 import type { Fact, InterpreterIntent, InterpreterUpdate, NextQuestion, Scalar } from './types';
 
@@ -63,6 +64,13 @@ export function deniesClinicianRoute(text: string) {
     return /\bno on-?call\b|\bnot on-?call\b|\bwithout on-?call\b|\bdont (want|need|have) (an? )?on-?call\b|\bdo not (want|need|have) (an? )?on-?call\b|\bnobody on call\b|\bno nighttime on-?call\b|\bnobody answering emergencies\b|\bjust take a message.{0,40}no on-?call\b|\bno on-?call.{0,40}(just )?take a message\b/.test(t);
 }
 
+/** "AnswerNet answers after hours and pages the on-call doctor": the service owns urgent calls, not our phone tree. */
+export function serviceHandlesOnCall(text: string) {
+    const t = fold(text);
+    return /answering service|answernet|answerconnect|call ?center|nurse line service|exchange/.test(t)
+        && /\b(page|pages|paging|call|calls|reach|reaches|contact|contacts|handles?|takes?)\b.{0,30}\b(on-?call|doctor|physician|provider|dentist|urgent|emergenc)/.test(t);
+}
+
 export function mentionsClinicianRoute(text: string) {
     const t = fold(text);
     if (deniesClinicianRoute(text))
@@ -72,6 +80,8 @@ export function mentionsClinicianRoute(text: string) {
 
 export function clinicianRouteAmbiguous(text: string, facts: Record<string, Fact> = {}) {
     if (facts['urgent.scope']?.status === 'confirmed')
+        return false;
+    if (serviceHandlesOnCall(text))
         return false;
     if (deniesClinicianRoute(text))
         return false;
@@ -342,6 +352,21 @@ export function updatesFromOwnerText(text: string, question: NextQuestion | null
 
     if (clinicianRouteAmbiguous(text, facts))
         add('urgent.pending_route', true);
+    if (/\b(text|texts|texting) (us|the office|the practice|our number|back|messages?)\b|\btexting\b|\bsms\b|\btext message/.test(t) && !/\b(no|dont|do not|not) (want |need )?(text|sms)/.test(t))
+        updates.push(make('numbers.texting', true, evidence, 'exact'));
+    if (/\bpress (1|one)\b|\b1 for\b/.test(t) && !/\b(hate|no|dont|do not|never)\b[^.]{0,30}\b(menu|press)/.test(t)) {
+        const options = menuOptions(text);
+        if (options.length >= 2) {
+            updates.push(make('menu.options', options.join(', '), evidence, 'exact'));
+            if (!updates.some(u => u.field_id === 'first.kind'))
+                updates.push(make('first.kind', 'menu', evidence, 'exact'));
+        }
+    }
+    if (serviceHandlesOnCall(text) && !updates.some(u => u.field_id === 'urgent.kind')) {
+        updates.push(make('urgent.kind', 'none', evidence, 'exact'));
+        if (!updates.some(u => u.field_id === 'after.kind'))
+            updates.push(make('after.kind', 'service', evidence, 'exact'));
+    }
 
     return updates;
 }
@@ -722,14 +747,16 @@ function waitSeconds(t: string) {
     return m ? Number(m[1]) : null;
 }
 
-function productLawKeeps(u: InterpreterUpdate, extra: InterpreterUpdate[], folded: string, text: string, facts: Record<string, Fact>) {
+function productLawKeeps(u: InterpreterUpdate, extra: InterpreterUpdate[], folded: string, text: string, facts: Record<string, Fact>, answersQuestion = false) {
     if (u.operation === 'skip' && !/\b(skip|not sure|dont know|do not know|not now|leave (that|it) blank)\b/.test(folded))
+        return false;
+    if (serviceHandlesOnCall(text) && /^urgent\.(kind|scope|pending_route|team|roster)$/.test(u.field_id) && u.value !== 'none')
         return false;
     if (clinicianRouteAmbiguous(text, facts)) {
         if (u.field_id === 'urgent.kind' || u.field_id === 'first.kind' || u.field_id === 'first.team')
             return false;
     }
-    if (u.field_id === 'teams.administration.count' && !extra.some(h => h.field_id === 'teams.administration.count')) {
+    if (u.field_id === 'teams.administration.count' && !answersQuestion && !extra.some(h => h.field_id === 'teams.administration.count')) {
         const mentionedAdmin = /office manager|administrat|pay the bills|manage the practice|run the (place|office|practice)|handles insurance|does the books/.test(folded);
         if (!mentionedAdmin)
             return false;
@@ -761,18 +788,43 @@ export function mergeInterpreterUpdates(
     groqUpdates: InterpreterUpdate[],
     hinted: InterpreterUpdate[],
     text: string,
-    facts: Record<string, Fact>
+    facts: Record<string, Fact>,
+    scope: { scoped?: InterpreterUpdate[]; questionFields?: string[]; blocked?: (fieldId: string) => boolean } = {}
 ): InterpreterUpdate[] {
-    const extra = [...hinted];
+    const blocked = scope.blocked || (() => false);
+    const scoped = (scope.scoped || []).filter(u => !blocked(u.field_id));
+    const scopedIds = new Set(scoped.map(u => u.field_id));
+    const questionFields = new Set(scope.questionFields || []);
+    // The reply to the current question is resolved first; it beats any free-text guess for the same field.
+    const extra = [...scoped, ...hinted.filter(u => !scopedIds.has(u.field_id) && !blocked(u.field_id))];
     const folded = fold(text);
     if (clinicianRouteAmbiguous(text, facts) && !extra.some(u => u.field_id === 'urgent.pending_route' || u.field_id === 'urgent.scope'))
         extra.push(make('urgent.pending_route', true, text.slice(0, 180), 'heuristic'));
     const groundedGroq = groqUpdates.filter(u => {
-        if (!productLawKeeps(u, extra, folded, text, facts))
+        if (blocked(u.field_id))
+            return false;
+        if (u.field_id === 'name' && u.operation === 'set' && !looksLikePracticeName(String(u.value || '')))
+            return false;
+        const answersQuestion = questionFields.has(u.field_id);
+        const shortReply = folded.split(/\s+/).filter(Boolean).length <= 12;
+        if (!productLawKeeps(u, extra, folded, text, facts, answersQuestion))
             return false;
         if (u.operation !== 'set')
             return true;
-        return valueGroundedInText(u.value, text, u.evidence);
+        if (valueGroundedInText(u.value, text, u.evidence))
+            return true;
+        // Enum and yes/no answers ("Yes", "the front desk") rarely repeat the stored value word for word.
+        // Accept them when they answer the question on screen, or when the AI quotes the owner's own words.
+        if (u.field_id === 'name' || u.field_id === 'cityState')
+            return false;
+        const quoted = fold(u.evidence || '').replace(/^["']|["']$/g, '').trim();
+        // Never let an inferred (not literally stated) AI value contradict what the local reader found in the same words.
+        if (extra.some(h => h.field_id === u.field_id && h.operation === 'set'))
+            return false;
+        // If the local reader found this message is about other topics, an inferred value for the question is a guess.
+        const offTopic = extra.some(h => h.operation === 'set' && !questionFields.has(h.field_id) && !/notes$|^followup$/.test(h.field_id));
+        const tiny = folded.split(/\s+/).filter(Boolean).length <= 3;
+        return answersQuestion && !offTopic && (tiny || (shortReply && quoted.length >= 2 && folded.includes(quoted)));
     });
     const localBy = new Map(extra.map(u => [u.field_id, u]));
     const groqBy = new Map<string, InterpreterUpdate>();
@@ -786,6 +838,8 @@ export function mergeInterpreterUpdates(
         if (local && groq) {
             if (sameFieldValue(local.value, groq.value) || local.operation !== 'set' || groq.operation !== 'set')
                 out.push(local.precision === 'exact' ? local : groq);
+            else if (scopedIds.has(id))
+                out.push(local);
             else if ((local.precision || 'heuristic') === 'exact')
                 out.push({ ...local, needs_confirmation: true, evidence: (local.evidence || '') + ' vs ' + (groq.evidence || '') });
             else if ((local.precision || 'heuristic') === 'heuristic' && (groq.precision || 'heuristic') === 'heuristic')

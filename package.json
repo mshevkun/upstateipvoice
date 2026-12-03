@@ -11,6 +11,7 @@
     "planner:build": "vite build && node scripts/publish-planner.mjs",
     "test": "node --test tests/**/*.test.js",
     "planner:eval": "node planner/eval/run.mjs",
+    "planner:walk": "node planner/eval/owner-walkthroughs.mjs",
     "planner:sync-api": "node planner/scripts/sync-api.mjs",
     "test:e2e": "npx playwright test",
     "verify:live": "node scripts/verify-live.js",

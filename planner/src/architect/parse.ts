@@ -264,11 +264,16 @@ export function parseHours(text: string): LocalHint[] {
     if (/do not mash|do not merge those hours|hours are different|leave hours blank|do not use one schedule|do not invent (one weekday|nine to five)|do not guess( my)? hours|not saying nine to five|i am not answering hours|skip hours|do not write one (shared |closing )?|not giving .{0,40}hours/.test(folded))
         return [];
     const hints: LocalHint[] = [];
+    let currentSentence = -1;
     const push = (field_id: string, value: Scalar, span: string, precision: Precision = 'exact') => {
         if (hints.some(h => h.field_id === field_id))
             return;
-        hints.push({ field_id, value, span, precision, operation: 'set' });
+        const hint: LocalHint = { field_id, value, span, precision, operation: 'set' };
+        hints.push(hint);
+        if (currentSentence >= 0)
+            hintSentenceRef.set(hint, currentSentence);
     };
+    const hintSentenceRef = new Map<LocalHint, number>();
     const src = expandHourShorthand(text);
     const namedDaysUsed = /monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon\b|tue\b|wed\b|thu\b|fri\b/i.test(src);
     const fridayException = /\bfridays? we (?:close|leave|bounce|get out) at|(?:close|leave|bounce|get out) at \d{1,2}(?:\s*(?:am|pm))?(?: on)? fridays?|friday is a short day/i.test(src);
@@ -286,7 +291,11 @@ export function parseHours(text: string): LocalHint[] {
     const sevenDays = /open (?:7|seven) days|(?:7|seven) days a week|open every day/.test(fold(src));
     const closedDays = new Set(parseDaySpans(src).filter(s => s.open === false).flatMap(s => s.days));
     const planCity = thisPlanCityName(src);
+    const hintSentence = hintSentenceRef;
+    let sentenceIndex = -1;
     for (const sentence of sentences(src)) {
+        sentenceIndex++;
+        currentSentence = sentenceIndex;
         if (planCity) {
             const sc = sentenceNamedCity(sentence);
             if (sc && !citiesAlign(sc, planCity) && parseTimeRanges(sentence).length)
@@ -315,6 +324,13 @@ export function parseHours(text: string): LocalHint[] {
                 pendingSpan = (pendingSpan + ' ' + part).trim();
             }
         }
+        // A later sentence that names a day again is a correction: "Mon–Fri 8-5. Actually Friday we're open 8-12."
+        if (sentenceIndex > 0)
+            for (const clause of clauses)
+                for (const day of new Set(clause.days))
+                    for (let i = hints.length - 1; i >= 0; i--)
+                        if (new RegExp('^hours\\.' + day + '\\.(open|start|end)$').test(hints[i].field_id) && (hintSentence.get(hints[i]) ?? sentenceIndex) < sentenceIndex)
+                            hints.splice(i, 1);
         for (const clause of clauses) {
             const restWeek = /rest of the (week|days)|otherwise weekdays|other weekdays/.test(fold(clause.span));
             if (!clause.days.length && namedDaysUsed && !restWeek && !sevenDays)
@@ -369,6 +385,7 @@ export function parseHours(text: string): LocalHint[] {
         if (/24-?hour|24 hour|all day and night|someone answers all day/i.test(sentence))
             push('hours.preset', 'always', sentence);
     }
+    currentSentence = -1;
     for (const span of parseDaySpans(src)) {
         if (span.open !== false)
             continue;
@@ -606,7 +623,7 @@ export function parseCity(text: string): LocalHint[] {
 export function parsePracticeName(text: string): LocalHint[] {
     const cleaned = text.replace(/answering service (?:called|named)\s+[A-Z][A-Za-z0-9'& ]{1,40}/gi, ' ');
     const dash = new RegExp('(?:—|--)\\s+([A-Z][A-Za-z0-9\'& ]{1,50}(?:' + NAME_SUFFIX + '))\\b');
-    const weAre = new RegExp('\\b(?:we are|we\'re|i(?:\'m| am) (?:opening|dr\\.?))\\s+([A-Z][A-Za-z0-9\'& ]{1,50}(?:' + NAME_SUFFIX + '))\\b', 'i');
+    const weAre = new RegExp('\\b(?:we are|we\'re|i(?:\'m| am) (?:opening|dr\\.?)|(?:i|we) (?:own|run|have|operate|manage)|my (?:practice|office) is)\\s+([A-Z][A-Za-z0-9\'& ]{1,50}(?:' + NAME_SUFFIX + '))\\b', 'i');
     const called = new RegExp('\\b(?:(?:practice |office |it )?(?:is )?called(?! about)|named|call it)\\s+([A-Z][A-Za-z0-9\'& ]{1,50}(?:' + NAME_SUFFIX + '))\\b', 'i');
     const isName = new RegExp('\\b([A-Z][A-Za-z0-9\'& ]{1,50}(?:' + NAME_SUFFIX + '))\\s+is the name', 'i');
     const theNameIs = new RegExp('\\b(?:the (?:practice |office )?name is|name is)\\s+([A-Z][A-Za-z0-9\'& ]{1,50}(?:' + NAME_SUFFIX + '))\\b', 'i');
@@ -618,7 +635,7 @@ export function parsePracticeName(text: string): LocalHint[] {
         return [];
     let name = m[1].trim()
         .replace(/^Opening\s+/i, '')
-        .replace(/^(?:we are|we're|i am opening|i'm opening|i'm dr\.?|call it|named)\s+/i, '')
+        .replace(/^(?:we are|we're|i am opening|i'm opening|i'm dr\.?|call it|named|(?:i|we) (?:own|run|have|operate|manage)|hi,?\s*i (?:own|run|have))\s+/i, '')
         .replace(/^Dr\.?\s+[A-Z][a-z]+\s*,\s*/,'')
         // "We already have Kingston Family Dental" → Kingston Family Dental
         .replace(/^We already have\s+/i, '')
@@ -933,33 +950,74 @@ function lastWeekday(year: number, month: number, weekday: number) {
     return year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
 }
 
+let plannerToday = '';
+/** Pin "today" (YYYY-MM-DD) for holiday resolution; evals use it so results do not drift with the clock. */
+export function setPlannerToday(iso: string) {
+    plannerToday = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
+}
+export function plannerTodayIso() {
+    return plannerToday || new Date().toISOString().slice(0, 10);
+}
+
+const HOLIDAY_RULES: [RegExp, (y: number) => string][] = [
+    [/thanksgiving/, y => nthWeekday(y, 10, 4, 4)],
+    [/christmas eve/, y => y + '-12-24'],
+    [/\bchristmas\b(?! eve)|christmas day/, y => y + '-12-25'],
+    [/new years eve/, y => y + '-12-31'],
+    [/new years(?! eve)( day)?/, y => y + '-01-01'],
+    [/july 4|fourth of july|independence/, y => y + '-07-04'],
+    [/memorial day/, y => lastWeekday(y, 4, 1)],
+    [/labor day/, y => nthWeekday(y, 8, 1, 1)],
+    [/\bmlk\b|martin luther king/, y => nthWeekday(y, 0, 1, 3)],
+    [/presidents day/, y => nthWeekday(y, 1, 1, 3)],
+    [/juneteenth/, y => y + '-06-19'],
+    [/columbus day|indigenous peoples day/, y => nthWeekday(y, 9, 1, 2)],
+    [/veterans day/, y => y + '-11-11']
+];
+
+/** A holiday date that already passed this year means the next one: plans describe the coming year. */
+export function nextHolidayOccurrence(date: string, today = plannerTodayIso()): string {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= today)
+        return date;
+    const year = Number(date.slice(0, 4));
+    for (const [, at] of HOLIDAY_RULES)
+        if (at(year) === date) {
+            let y = year + 1;
+            while (at(y) < today)
+                y++;
+            return at(y);
+        }
+    let y = year + 1;
+    while (y + date.slice(4) < today)
+        y++;
+    return y + date.slice(4);
+}
+
 export function parseHolidays(text: string, openingYear?: number): LocalHint[] {
     const t = fold(text);
-    if (!/thanksgiving|christmas|new years|july 4|independence|memorial day|labor day/.test(t))
+    if (!HOLIDAY_RULES.some(([re]) => re.test(t)))
         return [];
-    const year = openingYear || (() => {
-        const y = text.match(/\b(20\d{2})\b/);
-        return y ? Number(y[1]) : new Date().getFullYear();
-    })();
+    const explicit = text.match(/\b(20\d{2})\b/);
+    const year = openingYear || (explicit ? Number(explicit[1]) : 0);
+    const today = plannerTodayIso();
     const dates: string[] = [];
-    if (/thanksgiving/.test(t))
-        dates.push(nthWeekday(year, 10, 4, 4));
-    if (/christmas eve/.test(t))
-        dates.push(year + '-12-24');
-    if (/\bchristmas\b/.test(t))
-        dates.push(year + '-12-25');
-    if (/new years/.test(t))
-        dates.push(year + '-01-01');
-    if (/july 4|independence/.test(t))
-        dates.push(year + '-07-04');
-    if (/memorial day/.test(t))
-        dates.push(lastWeekday(year, 4, 1));
-    if (/labor day/.test(t))
-        dates.push(nthWeekday(year, 8, 1, 1));
+    for (const [re, at] of HOLIDAY_RULES) {
+        if (!re.test(t))
+            continue;
+        if (year)
+            dates.push(at(year));
+        else {
+            let y = Number(today.slice(0, 4));
+            while (at(y) < today)
+                y++;
+            dates.push(at(y));
+        }
+    }
+    dates.sort();
     const hints: LocalHint[] = [];
     if (dates.length)
         hints.push({ field_id: 'hours.holidays', value: dates.join(','), span: dates.join(','), precision: 'exact', operation: 'set' });
-    if (/closed/.test(t) && dates.length)
+    if (/closed|close|off\b/.test(t) && dates.length)
         hints.push({ field_id: 'holidayPolicy', value: 'closed', span: 'closed', precision: 'exact', operation: 'set' });
     return hints;
 }
@@ -1066,8 +1124,14 @@ export function parseOpening(text: string): LocalHint[] {
     const untilMonth = text.match(/(?:do not open until|open until|until)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\b/i);
     const pretended = /already open in|pretend.{0,40}open in/.test(t);
     const monthOnly = untilMonth || (!pretended && text.match(/(?:aiming for|opening in|opening target is|target is|we open(?:s|ing)? in|opens in|open in|, in|next)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\b/i));
-    if (monthOnly && !day) {
-        hints.push({ field_id: 'opening.date', value: monthOnly[1], span: monthOnly[0], precision: 'exact', operation: 'set' });
+    const monthYear = !pretended && /\bopen(ing|s)?\b/.test(t) ? text.match(/\b(?:in|by|around|for)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(20\d{2})\b/i) : null;
+    if (monthYear && !day) {
+        hints.push({ field_id: 'opening.date', value: monthYear[1] + ' ' + monthYear[2], span: monthYear[0], precision: 'exact', operation: 'set' });
+        hints.push({ field_id: 'opening.precision', value: 'month', span: monthYear[0], precision: 'exact', operation: 'set' });
+    }
+    else if (monthOnly && !day) {
+        const yr = text.slice((monthOnly.index || 0) + monthOnly[0].length).match(/^\s+(20\d{2})\b/);
+        hints.push({ field_id: 'opening.date', value: monthOnly[1] + (yr ? ' ' + yr[1] : ''), span: monthOnly[0], precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'opening.precision', value: 'month', span: monthOnly[0], precision: 'exact', operation: 'set' });
     }
     const notAdding = /not adding|not a second (office|location)|relocating|taking over/.test(t);
@@ -1079,7 +1143,7 @@ export function parseOpening(text: string): LocalHint[] {
         && !/not opening|not a (brand )?new opening/.test(t);
     if (addingCue && !notAdding)
         hints.push({ field_id: 'mode', value: 'adding', span: 'adding', precision: 'exact', operation: 'set' });
-    else if (/existing|already have|weve had|we have had|ive had|been open|already open|open for years|for years|for (twenty|thirty|forty|fifty|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|many) years|had this|been here (forever|for years|\d)|replacing (our |the )?(old )?phone|replace (our |the )?(old )?phone|fixing (our |the )?phones?|fix (our |the )?phones?|keep (our |the )?(current |published )?number|port it|we bought|bought .{0,48}(old )?(office|practice)|took over .{0,40}(office|practice)|acquired .{0,40}(office|practice)|old place|phones suck|phones are garbage|phones are terrible|taking over|relocating/.test(t)
+    else if (/existing|already have|weve had|we have had|ive had|been open|been around|in business for|already open|open for years|for years|for (twenty|thirty|forty|fifty|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|many) years|had this|been here (forever|for years|\d)|replacing (our |the )?(old )?phone|replace (our |the )?(old )?phone|fixing (our |the )?phones?|fix (our |the )?phones?|keep (our |the )?(current |published )?number|port it|we bought|bought .{0,48}(old )?(office|practice)|took over .{0,40}(office|practice)|acquired .{0,40}(office|practice)|old place|phones suck|phones are garbage|phones are terrible|taking over|relocating/.test(t)
         && !saysOpening)
         hints.push({ field_id: 'mode', value: 'improving', span: 'existing', precision: 'heuristic', operation: 'set' });
     else if (saysOpening && !/already open|been open|open for years|for years|existing|already have|opening a (ninth|second)|opening another|do not call this a brand new|offices exist|replacing (our |the )?(old )?phone|taking over|relocating/.test(t))
@@ -1097,6 +1161,14 @@ export function parseOpening(text: string): LocalHint[] {
     else if (/physical therap|\bpt clinic\b|\bsolo pt\b|\bpt in \w/.test(t)) {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'physical therapy', precision: 'exact', operation: 'set' });
         hints.push({ field_id: 'specialtyDetail', value: 'Physical therapy', span: 'physical therapy', precision: 'exact', operation: 'set' });
+    }
+    else if (/pediatric|paediatric|\bpeds\b|kids doctor/.test(t) && !/pediatric dent/.test(t)) {
+        hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'pediatrics', precision: 'exact', operation: 'set' });
+        hints.push({ field_id: 'specialtyDetail', value: 'Pediatrics', span: 'pediatrics', precision: 'exact', operation: 'set' });
+    }
+    else if (/internal medicine|primary care/.test(t)) {
+        hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'primary care', precision: 'exact', operation: 'set' });
+        hints.push({ field_id: 'specialtyDetail', value: /internal/.test(t) ? 'Internal medicine' : 'Primary care', span: 'primary care', precision: 'exact', operation: 'set' });
     }
     else if (/dermatolog/.test(t)) {
         hints.push({ field_id: 'specialty', value: 'Other healthcare practice', span: 'dermatology', precision: 'exact', operation: 'set' });

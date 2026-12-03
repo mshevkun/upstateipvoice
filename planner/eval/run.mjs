@@ -43,7 +43,7 @@ function transpile(rel) {
 
 for (const name of [
   'config', 'policy', 'locations', 'routing', 'flow', 'team-state', 'state',
-  'architect/schema', 'architect/fields', 'architect/clauses', 'architect/parse', 'architect/extract', 'architect/ack',
+  'architect/schema', 'architect/fields', 'architect/clauses', 'architect/answer', 'architect/parse', 'architect/extract', 'architect/ack',
   'architect/merge', 'architect/questions', 'architect/turn', 'architect/scene-from-plan',
   'architect/prompt', 'architect/hear', 'architect/scrub', 'fusion', 'plan-content', 'privacy', 'advisor', 'owner-brief', 'engineer-brief', 'opening', 'status',
   'readiness', 'bom', 'provisioning', 'pdf'
@@ -352,6 +352,8 @@ async function runScenario(scenario, kind) {
     history.push({ role: 'user', content: text.slice(0, 400) });
     history.push({ role: 'assistant', content: ack.slice(0, 400) });
     turns.push({ owner: text, ack, intent, next: follow?.id || null, facts: confirmed(facts), groq: groq.source, error: groq.error || null });
+    if (process.env.TRACE_TURNS)
+      console.log('  [' + (turns.length) + '] asked=' + (context.current_question_id || '-') + ' | ' + text.slice(0, 110) + '\n      groq: ' + interpreter.updates.map(u => u.field_id + '=' + JSON.stringify(u.value)).join(' ').slice(0, 260) + '\n      accepted: ' + (turned.accepted || []).map(u => u.field_id + '=' + JSON.stringify(u.value)).join(' ').slice(0, 300) + '\n      next=' + (follow?.id || null));
     const after = (scenario.expectAfterTurn || []).find(row => row.turn === i);
     if (after)
         failures.push(...checkExpect(after, { plan, facts, follow, ack, intent, future, unmapped, kind }).map(m => `after turn ${i}: ${m}`));

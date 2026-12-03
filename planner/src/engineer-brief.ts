@@ -696,7 +696,9 @@ function objectRows(p: Plan, b: FusionBuild): BriefRow[] {
         });
     for (const o of b.objects.filter(x => x.kind === 'ring_group')) {
         const blob = o.setup.join(' ');
-        const memberExts = [...blob.matchAll(/\b(\d{3,4}) \(/g)].map(m => m[1]);
+        let memberExts = [...blob.matchAll(/\b(\d{3,4}) \(/g)].map(m => m[1]);
+        if (!memberExts.length && /on-call/i.test(o.name))
+            memberExts = ringMembers(p, p.urgent.team, true).map(m => (m.extension || '') + ' (' + m.device + ' · Follow Me)').filter(x => !/^ \(/.test(x));
         const timeout = timeoutTarget(o);
         const name = o.name.replace(/^Ring group \d+ · /, '');
         let role: string;
@@ -915,7 +917,19 @@ function unresolved(p: Plan): BriefRow[] {
     if (/fax|analog/i.test((p.current.lines || '') + ' ' + (p.current.notes || '')))
         rows.push({
             label: 'Fax / analog',
-            value: 'Insurance fax: keep on its current line or move to a separate fax DID, never the patient DID. Two analog lines: cancel after cutover?'
+            value: 'Fax stays off the patient DID. ' + (p.policy.opening.numbers === 'porting'
+                ? 'Port the fax number with the voice numbers (same LOA) onto a fax-to-email DID, or keep it on an ATA (T.38, G.711 fallback). Confirm which with the owner.'
+                : 'Keep it on its current line until a fax-to-email DID or ATA (T.38) is chosen.')
+        });
+    if (/texting on the main number/i.test(p.current.notes || ''))
+        rows.push({
+            label: 'Texting (SMS)',
+            value: 'Enable SMS on the main patient DID after it ports. Register the 10DLC brand and campaign before launch (approval can take 1–3 weeks). Route inbound texts to the front-desk inbox; no PHI in auto-replies.'
+        });
+    if (p.policy.opening.numbers === 'porting')
+        rows.push({
+            label: 'Number port',
+            value: 'Port all published numbers' + (p.current.provider ? ' from ' + p.current.provider : '') + '. Needs a signed LOA and a recent bill (account number, service address, PIN). Typical 1–3 weeks. Keep the old service active until the port completes; build and test on a temporary DID.'
         });
     for (const s of skippedHolidayDates(p))
         rows.push({

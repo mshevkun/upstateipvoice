@@ -472,7 +472,11 @@ function summarize(accepted: InterpreterUpdate[], plan: Plan, chip?: Chip | null
 
 export function wantsAdvice(text: string) {
     const t = text.toLowerCase().replace(/['’]/g, '');
-    return /what.?s best|which is better|do i need (ai|an answering)|should i (get|use|have) (ai|an answering|a menu|voicemail)|help me (decide|choose)|i dont know whether|what do most (offices|practices)/.test(t);
+    return /what.?s best|which is better|do i need (ai|an answering)|should (i|we) (get|use|have|do) |help me (decide|choose)|i dont know whether|what do most (offices|practices)|(do|would) you (recommend|suggest)|what (do|would) you (recommend|suggest|do)|\bworth it\b|what should (i|we)\b|is it (better|smarter)|any (advice|recommendation)/.test(t);
+}
+
+export function adviceTopicFor(text: string, fallback?: string | null) {
+    return adviceTopic(text, fallback);
 }
 
 function adviceTopic(text: string, fallback?: string | null) {
@@ -496,11 +500,20 @@ function adviceTopic(text: string, fallback?: string | null) {
     return fallback || '';
 }
 
-export function adviceFor(fieldId?: string | null) {
+function medicalPractice(p?: Plan | null) {
+    if (!p)
+        return false;
+    const s = ((p.specialty || '') + ' ' + (p.specialtyDetail || '')).toLowerCase();
+    return /pediatric|family|medicine|primary|internal|medical|ob|gyn|urgent care|clinic|physician/.test(s) && !/dental|ortho|optom|chiro|physical therapy/.test(s);
+}
+
+export function adviceFor(fieldId?: string | null, p?: Plan | null) {
+    if (fieldId === 'after.kind' && medicalPractice(p))
+        return 'For a ' + ((p?.specialtyDetail || 'medical').toLowerCase()) + ' practice I would use a live answering service after hours. Patients and parents call at night with real problems, and the service can page whoever is on call. Voicemail alone means an urgent call waits until morning. If the budget is tight, voicemail plus a recording that says to call 911 for emergencies works at launch, and you can add the service later. Want an answering service after hours, or voicemail for now?';
     if (fieldId === 'first.kind')
         return 'Most small practices start with a person at the front if someone is there. A menu only helps if callers need different teams. AI at launch stays a proposal until it is verified — I will not put it in opening day unless you say it answers from day one.';
     if (fieldId === 'after.kind')
-        return 'Voicemail after hours is the simple path: they leave a name and number, you call back next business day. A live answering service is a person after close, with a contract to confirm. AI after hours is a later option, not a launch config unless you choose it now.';
+        return 'Voicemail after hours is the simple path: they leave a name and number, you call back next business day. A live answering service is a person after close, with a contract to confirm. AI after hours is a later option, not a launch config unless you choose it now. Which do you want after hours?';
     if (fieldId === 'busy.kind')
         return 'If the front desk is already with a patient, a message is the usual small-office path. A short wait only helps if someone will actually pick up. Overflow to another office needs that office agreeing to answer.';
     if (fieldId === 'hours.lunch')
@@ -514,6 +527,52 @@ export function adviceFor(fieldId?: string | null) {
     if (fieldId === 'beforeOpening')
         return 'Do not advertise the number until callers have somewhere to go. A short recording or a callback box is enough. This is not the after-hours path.';
     return '';
+}
+
+/** Plain read-back for answers the grouped summaries above do not cover, so a stored answer never reads as "not understood". */
+function plainReadback(accepted: InterpreterUpdate[], plan: Plan) {
+    const out: string[] = [];
+    const v = (id: string) => accepted.find(u => u.field_id === id && u.operation === 'set')?.value;
+    if (accepted.some(u => /^hours\.(\w+day)\.(start|end|open)$/.test(u.field_id))) {
+        const h = hoursSummary(plan);
+        if (h)
+            out.push('Hours: ' + h);
+    }
+    if (v('hours.rest_closed') === 'closed')
+        out.push('the other days are closed');
+    if (v('reasons.default_split') === 'all_front')
+        out.push('every call reason goes to the front desk');
+    else if (v('reasons.default_split') === 'standard')
+        out.push('the usual split by call reason');
+    const desk = v('devices.reception.kind');
+    if (desk)
+        out.push(desk === 'desk' ? 'desk phones at the front' : desk === 'computer' ? 'a computer with a headset at the front' : 'desk phones plus computers at the front');
+    const adm = v('devices.administration.place');
+    if (adm)
+        out.push('the office manager answers on ' + (adm === 'desk' ? 'a desk phone' : adm === 'computer' ? 'a computer' : adm === 'mobile' ? 'a work mobile' : 'no phone of their own'));
+    const clin = v('devices.clinical.area');
+    if (clin)
+        out.push(clin === 'none' ? 'no phones in the treatment rooms' : clin === 'desk' ? 'one desk phone in the clinical area' : 'one computer line for the clinical team');
+    const roster = v('urgent.roster');
+    if (roster)
+        out.push(roster === 'rotation' ? 'on-call rotates, and the installer gets a note to update it' : 'one person is always on call');
+    if (v('urgent.device') === 'app')
+        out.push('urgent calls ring the on-call work app, never a personal number');
+    const miss = v('urgent.backup');
+    if (miss)
+        out.push(miss === 'instructions' ? 'a missed urgent call hears instructions' : 'a missed urgent call leaves a priority message');
+    const menu = v('menu.options');
+    if (menu)
+        out.push('menu options: ' + String(menu));
+    if (v('numbers.texting') === true)
+        out.push('patients can text your main number');
+    const secs = v('busy.seconds');
+    if (secs)
+        out.push('rings ' + secs + ' seconds first');
+    if (!out.length)
+        return '';
+    const text = out.join('; ');
+    return text[0].toUpperCase() + text.slice(1) + '.';
 }
 
 export function composeAcknowledgement(opts: {
@@ -542,12 +601,14 @@ export function composeAcknowledgement(opts: {
             specific = 'From what you wrote: ' + recap + '. ' + specific;
     }
     const asked = opts.userText && wantsAdvice(opts.userText);
-    const help = asked ? (adviceFor(adviceTopic(opts.userText, opts.chip?.field_id || null)) || adviceFor('after.kind')) : '';
+    const help = asked ? (adviceFor(adviceTopic(opts.userText!, opts.chip?.field_id || opts.next?.id || null), opts.plan) || adviceFor('after.kind', opts.plan)) : '';
     const notesOnly = opts.accepted.filter(u => /notes|continuity\.notes|current\.notes|policy\.notes/.test(u.field_id));
     const empty = !opts.accepted.some(u => u.operation === 'set' && u.value != null && !/notes/.test(u.field_id));
     let text = asked && help
         ? [specific, help].filter(Boolean).join(' ')
         : specific || (groqOk ? groq : '');
+    if (!text && !empty)
+        text = plainReadback(opts.accepted, opts.plan);
     if (!text && empty && notesOnly.length)
         text = 'I’ll pass this to your installer: ' + notesOnly.map(u => String(u.value || u.evidence)).filter(Boolean).slice(0, 2).join('; ') + '.';
     if (!text) {

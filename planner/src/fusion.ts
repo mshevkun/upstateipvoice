@@ -687,7 +687,7 @@ function recordings(p: Plan, locIndex = 0): FusionRecording[] {
                 name: 'Spanish reason menu',
                 filename: 'ivr-open-es.wav',
                 usedBy: `Spanish IVR ${n.spanishIvr} greet_long`,
-                script: `Gracias por llamar a ${name}. ${menuDigits(p).map(d => d.kind === 'urgent' ? 'Para un asunto urgente del consultorio, oprima ' + d.digit : `Para ${d.label}, oprima ${d.digit}`).join('. ')}.${urgentMechanism(p) === 'menu-digit' ? ' Si es una emergencia que pone en riesgo la vida, cuelgue y llame al 911.' : ''}`
+                script: `Gracias por llamar a ${name}. ${menuDigits(p).map(d => d.kind === 'urgent' ? 'Para un asunto urgente del consultorio, oprima ' + d.digit : `Para ${spanishLabel(d.label)}, oprima ${d.digit}`).join('. ')}.${urgentMechanism(p) === 'menu-digit' ? ' Si es una emergencia que pone en riesgo la vida, cuelgue y llame al 911.' : ''}`
             });
         const f = p.policy.languageFallbacks[l.name];
         if (f?.kind === 'instructions' && f.approved && f.text.trim())
@@ -1168,6 +1168,24 @@ export function parityReport(p: Plan, locIndex = 0) {
             issues.push('Before-opening Destination object is not blocked');
     }
     return issues;
+}
+
+const SPANISH_LABELS: [RegExp, string][] = [
+    [/^appointments?( and scheduling)?$|^scheduling$|^make an appointment$/i, 'citas'],
+    [/prescription|refill/i, 'recetas y resurtidos'],
+    [/^nurse( line)?$|triage/i, 'hablar con la enfermera'],
+    [/billing|insurance/i, 'facturación y seguros'],
+    [/referral/i, 'referidos'],
+    [/clinical question/i, 'preguntas clínicas'],
+    [/lab|result/i, 'resultados de laboratorio'],
+    [/pharmac/i, 'farmacias'],
+    [/records/i, 'expedientes médicos']
+];
+function spanishLabel(label: string) {
+    for (const [re, es] of SPANISH_LABELS)
+        if (re.test(label.trim()))
+            return es;
+    return label;
 }
 
 export function fusionBuild(p: Plan, locIndex = 0): FusionBuild {

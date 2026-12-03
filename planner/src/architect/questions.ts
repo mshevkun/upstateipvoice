@@ -445,6 +445,33 @@ function questionCatalog(p: Plan, facts: Record<string, Fact>): NextQuestion[] {
             ]
         },
         {
+            id: 'urgent.device',
+            text: 'When an urgent call is sent to whoever is on call, should it ring the work phone app on their cell?',
+            detail: 'An on-call path needs a phone outside the office to ring, or the call has nowhere to go. The app keeps personal numbers private.',
+            priority: 83,
+            skipAllowed: true,
+            affectedFields: ['urgent.device'],
+            options: [
+                chip('app', 'Yes, ring the app on their cell', 'urgent.device', 'app'),
+                chip('none', 'No, just take a priority message', 'urgent.kind', 'priority'),
+                skipChip('urgent.device')
+            ]
+        },
+        {
+            id: 'numbers.keep',
+            text: 'Are you keeping the phone numbers patients already call, or starting with new ones?',
+            detail: 'Keeping them means moving (porting) them over, which takes 1 to 3 weeks and needs a recent bill. New numbers are ready the same day.',
+            priority: 115,
+            skipAllowed: true,
+            affectedFields: ['opening.numbers'],
+            options: [
+                chip('porting', 'Keep our current numbers', 'opening.numbers', 'porting'),
+                chip('new', 'New numbers', 'opening.numbers', 'new'),
+                chip('unsure', "I'm not sure yet", 'opening.numbers', 'undecided'),
+                skipChip('opening.numbers')
+            ]
+        },
+        {
             id: 'devices.administration.place',
             text: 'Where does the office manager answer from?',
             detail: 'A work computer or work mobile is fine. This is not a phone-per-room order.',
@@ -654,16 +681,16 @@ function ready(id: string, p: Plan, facts: Record<string, Fact>) {
     if (id === 'after.kind')
         return p.after.kind === 'undecided' && !skipped(facts, 'after.kind');
     if (id === 'messages.owner') {
-        const needBusy = p.busy.kind === 'message' && !p.busy.owner;
+        const needBusy = (p.busy.kind === 'message' || p.busy.kind === 'queue') && !p.busy.owner;
         const needAfter = p.after.kind === 'message' && !p.after.owner;
         return (needBusy || needAfter) && !skipped(facts, 'messages.owner');
     }
     if (id === 'devices.reception.sharing')
-        return roleState(p, 'reception').count >= 2 && p.first.kind === 'human'
+        return roleState(p, 'reception').count >= 2 && p.first.kind !== 'undecided'
             && (!settled(facts, 'devices.reception.sharing') || needsInboundDevice(id, p))
             && !p.policy.placements.some(x => x.team === 'reception' && x.sharing !== 'undecided');
     if (id === 'devices.reception.kind')
-        return p.first.kind === 'human'
+        return p.first.kind !== 'undecided'
             && (roleState(p, 'reception').count > 0 || needsInboundDevice(id, p))
             && (needsInboundDevice(id, p)
                 || (!settled(facts, 'devices.reception.kind')
@@ -709,6 +736,12 @@ function ready(id: string, p: Plan, facts: Record<string, Fact>) {
         return p.policy.urgentKind === 'connect' && p.policy.urgentRoster === 'undecided' && !skipped(facts, 'urgent.roster');
     if (id === 'urgent.miss')
         return p.policy.urgentKind === 'connect' && !p.urgent.backup && !skipped(facts, 'urgent.backup') && !confirmed(facts, 'urgent.backup');
+    if (id === 'urgent.device')
+        return p.policy.urgentKind === 'connect' && p.urgent.enabled && p.after.kind !== 'assistant'
+            && ringMembers(p, p.urgent.team || 'clinical', true).length === 0
+            && !settled(facts, 'urgent.device');
+    if (id === 'numbers.keep')
+        return p.policy.opening.numbers === 'undecided' && !settled(facts, 'opening.numbers') && !!p.mode;
     if (id === 'devices.administration.place')
         return (roleState(p, 'administration').count > 0 || needsInboundDevice(id, p))
             && (needsInboundDevice(id, p)

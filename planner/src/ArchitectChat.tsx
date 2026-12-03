@@ -649,7 +649,7 @@ export function Architect() {
                 }
                 catch { /* local plan still saved */ }
                 if (code === 'rate')
-                    setNotice('Assistant limit reached — using the on-device planner for this reply.');
+                    setNotice('Busy moment on our side, so I answered this one with the built-in planner. Keep going as normal.');
                 return;
             }
             const assistant: ChatMessage = { id: newId(), role: 'assistant', content: code === 'rate' ? 'Too many messages. Please wait a few minutes.' : 'The planning assistant is temporarily unavailable. Your plan is unchanged. You can still choose an option below.', questionId: targetQuestion?.id || null };

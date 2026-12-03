@@ -14,7 +14,7 @@ const cacheDir = path.join(root, 'planner/eval/results/cache');
 
 const ARCH_MODULES = [
   'config', 'policy', 'locations', 'routing', 'flow', 'team-state', 'state',
-  'architect/schema', 'architect/fields', 'architect/clauses', 'architect/parse', 'architect/extract', 'architect/ack',
+  'architect/schema', 'architect/fields', 'architect/clauses', 'architect/answer', 'architect/parse', 'architect/extract', 'architect/ack',
   'architect/merge', 'architect/questions', 'architect/turn', 'architect/scene-from-plan',
   'architect/prompt', 'architect/hear', 'architect/scrub',
   'provisioning', 'bom', 'opening', 'status', 'readiness', 'advisor', 'privacy'

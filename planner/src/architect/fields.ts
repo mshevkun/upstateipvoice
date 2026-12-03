@@ -1,6 +1,7 @@
 import { days, type Plan } from '../config';
 import { applyHoursPreset, suggestedGreeting } from '../flow';
 import { setRole, type Role } from '../team-state';
+import { nextHolidayOccurrence } from './parse';
 import type { FieldCatalogEntry, FieldDef, FieldOperation, Scalar } from './types';
 export { updatesFromOwnerText, detectIntent, clinicianRouteAmbiguous, deniesClinicianRoute, mentionsClinicianRoute, mergeInterpreterUpdates, specifiesUrgentScope } from './extract';
 
@@ -538,6 +539,21 @@ export const fields: FieldDef[] = [
             return n != null && n >= 5 && n <= 600 ? { ...p, busy: { ...p.busy, wait: Math.round(n), kind: p.busy.kind === 'undecided' ? 'queue' : p.busy.kind } } : p;
         }
     },
+    {
+        id: 'busy.seconds',
+        type: 'number',
+        min: 5,
+        max: 120,
+        description: 'How many seconds the first team rings before the busy/unanswered rule takes over. Typical 20-30.',
+        confirmStep: 'busy',
+        read: p => p.busy.seconds,
+        apply(p, operation, value) {
+            if (operation !== 'set')
+                return p;
+            const n = asNumber(value);
+            return n != null && n >= 5 && n <= 120 ? { ...p, busy: { ...p.busy, seconds: Math.round(n) } } : p;
+        }
+    },
     enumField('after.kind', ['information', 'message', 'service', 'assistant', 'undecided'], 'After-hours patient experience. message is voicemail. service is a live answering service. assistant is an AI receptionist for launch, not a future wish.', p => p.after.kind, (p, value) => ({ ...p, after: { ...p.after, kind: value as Plan['after']['kind'] } }), 'after'),
     {
         id: 'after.owner',
@@ -585,6 +601,21 @@ export const fields: FieldDef[] = [
                 return p;
             const team = resolveTeam(p, asString(value)) || guessTeam(asString(value));
             return team ? { ...p, urgent: { ...p.urgent, team, enabled: true } } : p;
+        }
+    },
+    {
+        id: 'urgent.device',
+        type: 'enum',
+        enum: ['app', 'none'],
+        description: 'Whether the on-call person answers on a work mobile app (Follow Me) so urgent calls can actually reach them. app adds an outside mobile to the on-call team. Never store a personal number.',
+        confirmStep: 'urgent',
+        read: p => p.policy.placements.some(x => x.device === 'mobile' && x.team === (p.urgent.team || 'clinical')) ? 'app' : null,
+        apply(p, operation, value) {
+            if (operation !== 'set' || asString(value) !== 'app')
+                return p;
+            const team = p.urgent.team || 'clinical';
+            const withTeam = p.urgent.team ? p : { ...p, urgent: { ...p.urgent, team, enabled: true } };
+            return setPlacement(withTeam, team, 'mobile', 1, 'outside');
         }
     },
     {
@@ -677,6 +708,49 @@ export const fields: FieldDef[] = [
         }
     },
     {
+        id: 'menu.options',
+        type: 'string',
+        description: 'Keypad menu options the owner named, in order, comma-separated (for example "Appointments, Prescription refills, Nurse, Billing"). Only when the owner listed them.',
+        confirmStep: 'reasons',
+        read: p => p.reasons.map(r => r.label).join(', ') || null,
+        apply(p, operation, value) {
+            if (operation !== 'set')
+                return p;
+            const labels = asString(value).split(/\s*[,;]\s*/).map(x => x.trim()).filter(Boolean).slice(0, 9);
+            if (labels.length < 2)
+                return p;
+            const has = (role: string) => p.teams.some(t => t.role === role && t.count > 0);
+            const front = has('reception') ? 'reception' : (p.first.team || 'reception');
+            const guess = (label: string) => {
+                const l = label.toLowerCase();
+                if (/bill|insurance|payment|balance|account/.test(l))
+                    return has('administration') ? 'admin' : front;
+                if (/refill|prescription|nurse|triage|clinical|doctor|provider|medical question|lab|result/.test(l))
+                    return has('clinical') ? 'clinical' : front;
+                return front;
+            };
+            const slug = (label: string, i: number) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'option-' + (i + 1);
+            const reasons = labels.map((label, i) => {
+                const prior = p.reasons.find(r => r.label.toLowerCase() === label.toLowerCase());
+                return { id: slug(label, i), label: label.charAt(0).toUpperCase() + label.slice(1), team: prior?.team || guess(label) };
+            });
+            return { ...p, reasons: reasons.filter((r, i) => reasons.findIndex(x => x.id === r.id) === i) };
+        }
+    },
+    {
+        id: 'numbers.texting',
+        type: 'boolean',
+        description: 'true when the owner wants patients to text the practice number (business SMS). Needs carrier registration before launch.',
+        confirmStep: 'current',
+        read: p => /texting on the main number/i.test(p.current.notes) ? true : null,
+        apply(p, operation, value) {
+            if (operation !== 'set' || value !== true)
+                return p;
+            const note = 'Texting on the main number (business SMS).';
+            return p.current.notes.includes(note) ? p : { ...p, current: { ...p.current, notes: (p.current.notes ? p.current.notes + ' ' : '') + note } };
+        }
+    },
+    {
         id: 'current.provider',
         type: 'string',
         description: 'Stated current phone or internet provider. Do not invent a vendor.',
@@ -732,7 +806,7 @@ export const fields: FieldDef[] = [
             if (!dates.length)
                 return p;
             const holidays = [...p.hours.holidays];
-            for (const date of dates)
+            for (const date of dates.map(d => nextHolidayOccurrence(d)))
                 if (!holidays.includes(date))
                     holidays.push(date);
             return { ...p, hours: { ...p.hours, holidays } };
@@ -896,13 +970,17 @@ export const fields: FieldDef[] = [
     {
         id: 'reasons.default_split',
         type: 'enum',
-        enum: ['standard'],
-        description: 'Apply the usual split: appointments to the front desk, billing to administration when that team exists, clinical questions to clinical.',
+        enum: ['standard', 'all_front'],
+        description: 'standard applies the usual split: appointments to the front desk, billing to administration when that team exists, clinical questions to clinical. all_front sends every call reason to the front desk.',
         confirmStep: 'routing',
         read: p => p.reasons.every(r => r.team) ? 'standard' : null,
-        apply(p, operation) {
+        apply(p, operation, value) {
             if (operation !== 'set')
                 return p;
+            if (value === 'all_front') {
+                const desk = p.teams.some(t => t.role === 'reception' && t.count > 0) ? 'reception' : (p.first.team || 'reception');
+                return { ...p, reasons: p.reasons.map(r => ({ ...r, team: desk })) };
+            }
             const rec = p.teams.some(t => t.role === 'reception' && t.count > 0);
             const adm = p.teams.some(t => t.role === 'administration' && t.count > 0);
             const clin = p.teams.some(t => t.role === 'clinical' && t.count > 0);
@@ -1323,7 +1401,8 @@ export const fields: FieldDef[] = [
             if (scope === 'urgent_only') {
                 if (next.policy.urgentKind === 'undecided')
                     next = { ...next, urgent: { ...next.urgent, enabled: true, team: next.urgent.team || 'clinical' }, policy: { ...next.policy, urgentKind: 'connect', urgentCoverage: next.policy.urgentCoverage === 'undecided' ? 'always' : next.policy.urgentCoverage } };
-                if (next.first.kind === 'undecided' || next.first.kind === 'human' && !next.first.team)
+                // Urgent-only says nothing about who answers by day: leave an undecided first answer for the owner.
+                if (next.first.kind === 'human' && !next.first.team)
                     next = { ...next, first: { kind: 'human', team: 'reception' } };
             }
             if (scope === 'all_calls') {
