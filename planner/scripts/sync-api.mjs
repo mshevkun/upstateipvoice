@@ -35,7 +35,7 @@ fs.mkdirSync(path.join(buildDir, 'architect'), { recursive: true });
 for (const name of [
   'config', 'policy', 'locations', 'routing', 'flow', 'team-state', 'state',
   'architect/schema', 'architect/fields', 'architect/parse', 'architect/extract',
-  'architect/ack', 'architect/merge'
+  'architect/ack', 'architect/merge', 'architect/answer'
 ]) {
   const dest = path.join(buildDir, name + '.mjs');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
