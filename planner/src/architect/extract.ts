@@ -779,8 +779,16 @@ function productLawKeeps(u: InterpreterUpdate, extra: InterpreterUpdate[], folde
 function sameFieldValue(a: Scalar, b: Scalar) {
     if (a == null && b == null)
         return true;
-    if (typeof a === 'string' && typeof b === 'string')
-        return fold(a) === fold(b) || fold(a).startsWith(fold(b)) || fold(b).startsWith(fold(a));
+    if (typeof a === 'string' && typeof b === 'string') {
+        // "Kingston NY" and "Kingston, NY" are the same answer: punctuation alone is not a disagreement.
+        // "Kingston NY", "Kingston, NY" and "Kingston, New York" are the same answer.
+        const plain = (v: string) => fold(v).replace(/[.,;:]/g, ' ').replace(/\bnew york( state)?$/, 'ny').replace(/\bnew jersey$/, 'nj')
+            .replace(/\bconnecticut$/, 'ct').replace(/\bmassachusetts$/, 'ma').replace(/\bpennsylvania$/, 'pa').replace(/\bvermont$/, 'vt')
+            .replace(/\s+/g, ' ').trim();
+        const x = plain(a);
+        const y = plain(b);
+        return x === y || x.startsWith(y) || y.startsWith(x);
+    }
     return a === b || String(a) === String(b);
 }
 
@@ -803,6 +811,10 @@ export function mergeInterpreterUpdates(
     const groundedGroq = groqUpdates.filter(u => {
         if (blocked(u.field_id))
             return false;
+        // An AI "set" with an empty value means "not stated", not an answer. Clearing is the 'clear'
+        // operation; an empty set must never wipe what the owner already gave ("Skip the number question").
+        if (u.operation === 'set' && (u.value == null || u.value === ''))
+            return false;
         if (u.field_id === 'name' && u.operation === 'set' && !looksLikePracticeName(String(u.value || '')))
             return false;
         // "We are not improving an old office" must not become mode=improving.
@@ -819,7 +831,18 @@ export function mergeInterpreterUpdates(
             if (negated.length && !negated.includes(current))
                 return false;
         }
+        // "Mon–Thu 8 to 5, Friday 8 to 2": the local reader already split the days. An AI blanket
+        // Mon–Fri range from the same words would overwrite the short day, so the day-by-day reading wins.
+        if (/^hours\.weekdays_/.test(u.field_id)
+            && extra.some(h => h.operation === 'set' && /^hours\.(Monday|Tuesday|Wednesday|Thursday|Friday)\./.test(h.field_id)))
+            return false;
         const answersQuestion = questionFields.has(u.field_id);
+        // "Skip the number question. I did not say new or keep." An AI skip/clear/unsure on an answer the
+        // owner already confirmed, about a field they are not being asked and did not name, is a guess.
+        // It must not wipe the confirmed answer. A correction may still clear it.
+        if (u.operation !== 'set' && !answersQuestion && facts[u.field_id]?.status === 'confirmed'
+            && !extra.some(h => h.field_id === u.field_id) && !isCorrection(text))
+            return false;
         const shortReply = folded.split(/\s+/).filter(Boolean).length <= 12;
         if (!productLawKeeps(u, extra, folded, text, facts, answersQuestion))
             return false;
@@ -850,8 +873,12 @@ export function mergeInterpreterUpdates(
         const local = localBy.get(id);
         const groq = groqBy.get(id);
         if (local && groq) {
-            if (sameFieldValue(local.value, groq.value) || local.operation !== 'set' || groq.operation !== 'set')
-                out.push(local.precision === 'exact' ? local : groq);
+            // A value the owner gave in these words beats an AI skip/unsure/clear for the same field.
+            if (local.operation === 'set' && groq.operation !== 'set')
+                out.push(local);
+            else if (sameFieldValue(local.value, groq.value) || local.operation !== 'set' || groq.operation !== 'set')
+                // Same answer: keep the local "City, ST" spelling so the plan reads the same whichever AI ran.
+                out.push(local.precision === 'exact' || id === 'cityState' ? local : groq);
             else if (scopedIds.has(id))
                 out.push(local);
             else if ((local.precision || 'heuristic') === 'exact')

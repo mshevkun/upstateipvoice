@@ -9,6 +9,7 @@
  *   node planner/eval/owner-walkthroughs.mjs --local    # local brain only (Groq down / rate-limited)
  *   node planner/eval/owner-walkthroughs.mjs --id W1    # one walkthrough
  */
+import { callPlannerAi, plannerAiEnv, describeAi } from './ai-client.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -61,43 +62,14 @@ const { createPairedPDFs } = await B('pdf.mjs');
 const font = fs.readFileSync(path.join(root, 'planner/public/assets/InstrumentSans.ttf'));
 const logo = fs.readFileSync(path.join(root, 'planner/public/assets/upstate-logo.png'));
 
-function loadGroq() {
-  let key = process.env.GROQ_API_KEY || '', model = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
-  for (const file of ['/Users/andriizorin/Documents/upstateipv/sms-portal/api/.env', path.join(root, '.env')]) {
-    if (!fs.existsSync(file)) continue;
-    const text = fs.readFileSync(file, 'utf8');
-    key = /(?:^|\n)GROQ_API_KEY=([^\n]+)/.exec(text)?.[1]?.trim().replace(/^["']|["']$/g, '') || key;
-    model = /(?:^|\n)GROQ_MODEL=([^\n]+)/.exec(text)?.[1]?.trim().replace(/^["']|["']$/g, '') || model;
-  }
-  return { key, model, present: /^gsk_/.test(key) };
-}
-const groq = loadGroq();
+const groq = plannerAiEnv();
 const blank = { acknowledgement: '', intent: 'provide_information', updates: [], unmapped_facts: [], explanation_topic: null };
 
 async function interpret(context) {
   if (local || !groq.present) return { interpreter: blank, source: 'local' };
-  const payload = {
-    model: groq.model, temperature: 0, stream: false, reasoning_effort: 'low', max_completion_tokens: 1200,
-    messages: [{ role: 'system', content: INTERPRETER_SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify(context) }],
-    response_format: { type: 'json_schema', json_schema: { name: 'practice_interpreter_v1', strict: true, schema: interpreterResponseSchema } }
-  };
-  const cacheFile = path.join(cacheDir, 'walk-' + createHash('sha256').update(JSON.stringify({ m: groq.model, msgs: payload.messages })).digest('hex') + '.json');
-  if (fs.existsSync(cacheFile) && !fresh) return { interpreter: JSON.parse(fs.readFileSync(cacheFile, 'utf8')), source: 'cache' };
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST', signal: AbortSignal.timeout(45000),
-      headers: { Authorization: 'Bearer ' + groq.key, 'Content-Type': 'application/json', 'User-Agent': 'UpstateIPVoice/1.0 (Practice Architect eval)' },
-      body: JSON.stringify(payload)
-    }).catch(e => ({ ok: false, status: 0, text: async () => String(e) }));
-    if (res.ok) {
-      const body = await res.json();
-      const interpreter = JSON.parse(body?.choices?.[0]?.message?.content || '{}');
-      fs.writeFileSync(cacheFile, JSON.stringify(interpreter));
-      return { interpreter, source: 'groq' };
-    }
-    const detail = await res.text();
-    await new Promise(r => setTimeout(r, /try again in ([\d.]+)s/i.test(detail) ? Math.min(20000, Number(/try again in ([\d.]+)s/i.exec(detail)[1]) * 1000) : 1500 * (attempt + 1)));
-  }
+  const out = await callPlannerAi({ env: groq, prompt: INTERPRETER_SYSTEM_PROMPT, schema: interpreterResponseSchema, context, cacheDir, cachePrefix: 'walk-', fresh });
+  if (out.source === 'live') return { interpreter: out.interpreter, source: 'groq' };
+  if (out.source === 'cache') return out;
   return { interpreter: blank, source: 'fallback' };
 }
 
@@ -176,6 +148,6 @@ for (const w of WALKS.filter(w => !only || w.id === only)) {
   for (const f of fails) console.log('   · ' + f);
 }
 const passed = results.filter(r => r.ok).length;
-console.log(`\n${passed}/${results.length} owner walkthroughs passed · ${local ? 'local brain only' : groq.present ? 'Groq ' + groq.model + ' (cached)' : 'no Groq key: local only'}`);
+console.log(`\n${passed}/${results.length} owner walkthroughs passed · ${local ? 'local brain only' : groq.present ? describeAi(groq) + (fresh ? ' · fresh calls' : ' · cached answers') : 'no Groq key: local only'}`);
 fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify({ at: new Date().toISOString(), local, passed, total: results.length, results }, null, 2));
 process.exit(passed === results.length ? 0 : 1);

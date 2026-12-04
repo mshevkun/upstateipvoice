@@ -1,6 +1,7 @@
 /**
  * Shared transpile + interpret helpers for planner eval batteries.
  */
+import { callPlannerAi, plannerAiEnv, describeAi } from './ai-client.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,88 +99,39 @@ export function playTurns(brain, turns) {
   return { plan, facts, follow, ack };
 }
 
+/** Kept for older scripts: the planner's live AI settings (gpt-6-luna by default). */
 export function loadGroqEnv() {
-  const files = [
-    '/Users/andriizorin/Documents/upstateipv/sms-portal/api/.env',
-    path.join(root, '.env')
-  ];
-  let key = process.env.GROQ_API_KEY || process.env.GROQ_PLANNER_API_KEY || '';
-  let model = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
-  for (const file of files) {
-    if (!fs.existsSync(file))
-      continue;
-    const text = fs.readFileSync(file, 'utf8');
-    for (const line of text.split('\n')) {
-      const k = /^GROQ_PLANNER_API_KEY=(.+)/.exec(line)?.[1]?.trim().replace(/^["']|["']$/g, '');
-      const g = /^GROQ_API_KEY=(.+)/.exec(line)?.[1]?.trim().replace(/^["']|["']$/g, '');
-      const m = /^GROQ_MODEL=(.+)/.exec(line)?.[1]?.trim().replace(/^["']|["']$/g, '');
-      if (k)
-        key = k;
-      else if (g && !key)
-        key = g;
-      if (m)
-        model = m;
-    }
-  }
-  return { key, model, present: /^gsk_/.test(key) };
+  return plannerAiEnv();
 }
 
 function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-export async function groqInterpret(brain, context, { fresh = false } = {}) {
-  const groqEnv = loadGroqEnv();
-  if (!groqEnv.present)
-    return { interpreter: blankInterpreter, source: 'missing-key' };
-  const payload = {
-    model: groqEnv.model,
-    temperature: 0,
-    stream: false,
-    messages: [
-      { role: 'system', content: brain.INTERPRETER_SYSTEM_PROMPT },
-      { role: 'user', content: JSON.stringify(context) }
-    ],
-    response_format: {
-      type: 'json_schema',
-      json_schema: { name: 'practice_interpreter_v1', strict: true, schema: brain.interpreterResponseSchema }
-    },
-    reasoning_effort: 'low',
-    max_completion_tokens: 1200,
-    max_tokens: 1200
-  };
-  const cacheKey = createHash('sha256').update(JSON.stringify({ model: groqEnv.model, payload: payload.messages })).digest('hex');
-  const cacheFile = path.join(cacheDir, cacheKey + '.json');
-  if (fs.existsSync(cacheFile) && !fresh)
-    return { interpreter: JSON.parse(fs.readFileSync(cacheFile, 'utf8')), source: 'cache' };
-  let lastDetail = '';
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + groqEnv.key,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': 'UpstateIPVoice/1.0 (Practice Architect eval)'
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(45000)
-    });
-    if (res.ok) {
-      const body = await res.json();
-      const interpreter = JSON.parse(body?.choices?.[0]?.message?.content || '{}');
-      fs.writeFileSync(cacheFile, JSON.stringify(interpreter));
-      return { interpreter, source: 'groq' };
-    }
-    lastDetail = await res.text();
-    if (res.status === 429 || res.status >= 500) {
-      const retry = /try again in ([\d.]+)\s*s/i.exec(lastDetail);
-      await sleep(retry ? Math.min(20000, Number(retry[1]) * 1000) : 1500 * (attempt + 1));
-      continue;
-    }
-    break;
+/** Where each interpreter answer came from in this run (groq / cache / fallback), printed at exit. */
+export const groqSources = { groq: 0, cache: 0, fallback: 0 };
+let tallyHooked = false;
+export async function groqInterpret(brain, context, opts = {}) {
+  if (!tallyHooked) {
+    tallyHooked = true;
+    process.on('exit', () => console.log(`AI answers this run (${describeAi()}): ${groqSources.groq} live, ${groqSources.cache} cached, ${groqSources.fallback} failed`));
   }
-  return { interpreter: blankInterpreter, source: 'fallback', error: lastDetail.slice(0, 240) };
+  const out = await groqInterpretRaw(brain, context, opts);
+  groqSources[out.source] = (groqSources[out.source] || 0) + 1;
+  return out;
+}
+
+async function groqInterpretRaw(brain, context, { fresh = process.env.EVAL_FRESH === '1' } = {}) {
+  const env = plannerAiEnv();
+  if (!env.present)
+    return { interpreter: blankInterpreter, source: 'missing-key' };
+  const out = await callPlannerAi({ env, prompt: brain.INTERPRETER_SYSTEM_PROMPT, schema: brain.interpreterResponseSchema, context, cacheDir, fresh });
+  // Callers treat 'groq' as "a real AI answer"; it now means the production planner model (gpt-6-luna).
+  if (out.source === 'live')
+    return { interpreter: out.interpreter, source: 'groq' };
+  if (out.source === 'cache')
+    return out;
+  return { interpreter: blankInterpreter, source: 'fallback', error: out.error };
 }
 
 /** Local-only, Groq-only (no hints), and merged production path for one turn. */

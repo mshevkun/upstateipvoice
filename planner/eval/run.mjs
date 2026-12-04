@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { callPlannerAi, plannerAiEnv, describeAi } from './ai-client.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,30 +59,11 @@ const { INTERPRETER_SYSTEM_PROMPT } = await import(path.join(buildDir, 'architec
 const { interpreterResponseSchema } = await import(path.join(buildDir, 'architect/schema.mjs'));
 const { ownerSections, engineerSections } = await import(path.join(buildDir, 'plan-content.mjs'));
 
-function loadGroqEnv() {
-  const files = [
-    '/Users/andriizorin/Documents/upstateipv/sms-portal/api/.env',
-    path.join(root, '.env')
-  ];
-  let key = process.env.GROQ_API_KEY || '';
-  let model = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
-  for (const file of files) {
-    if (!fs.existsSync(file))
-      continue;
-    const text = fs.readFileSync(file, 'utf8');
-    const k = /(?:^|\n)GROQ_API_KEY=([^\n]+)/.exec(text)?.[1]?.trim().replace(/^["']|["']$/g, '');
-    const m = /(?:^|\n)GROQ_MODEL=([^\n]+)/.exec(text)?.[1]?.trim().replace(/^["']|["']$/g, '');
-    if (k)
-      key = k;
-    if (m)
-      model = m;
-  }
-  return { key, model, present: /^gsk_/.test(key) };
-}
+const loadGroqEnv = plannerAiEnv;
 
 const groqEnv = loadGroqEnv();
 if (useGroq && !groqEnv.present)
-  console.error('GROQ_API_KEY is missing; running local hints only.');
+  console.error('Planner AI key is missing; running local hints only.');
 
 const { relevantCatalog } = await import(path.join(buildDir, 'architect/fields.mjs'));
 
@@ -250,56 +232,12 @@ function checkExpect(expect, ctx) {
 async function groqInterpret(context) {
   if (!useGroq || !groqEnv.present)
     return { interpreter: emptyInterpreter, source: 'hints' };
-  const payload = {
-    model: groqEnv.model,
-    temperature: 0,
-    stream: false,
-    messages: [
-      { role: 'system', content: INTERPRETER_SYSTEM_PROMPT },
-      { role: 'user', content: JSON.stringify(context) }
-    ],
-    response_format: {
-      type: 'json_schema',
-      json_schema: { name: 'practice_interpreter_v1', strict: true, schema: interpreterResponseSchema }
-    },
-    reasoning_effort: 'low',
-    max_completion_tokens: 1200,
-    max_tokens: 1200
-  };
-  const cacheKey = createHash('sha256').update(JSON.stringify({ model: groqEnv.model, payload: payload.messages })).digest('hex');
-  const cacheFile = path.join(cacheDir, cacheKey + '.json');
-  if (fs.existsSync(cacheFile) && !args.has('--fresh'))
-    return { interpreter: JSON.parse(fs.readFileSync(cacheFile, 'utf8')), source: 'cache' };
-  let lastDetail = '';
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + groqEnv.key,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': 'UpstateIPVoice/1.0 (Practice Architect eval)'
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(45000)
-    });
-    if (res.ok) {
-      const body = await res.json();
-      const interpreter = JSON.parse(body?.choices?.[0]?.message?.content || '{}');
-      fs.writeFileSync(cacheFile, JSON.stringify(interpreter));
-      return { interpreter, source: 'groq' };
-    }
-    lastDetail = await res.text();
-    if (res.status === 429 || res.status >= 500) {
-      const retry = /try again in ([\d.]+)\s*s/i.exec(lastDetail);
-      await sleep(retry ? Math.min(20000, Number(retry[1]) * 1000) : 1500 * (attempt + 1));
-      continue;
-    }
-    if (res.status === 400 && /json_validate_failed/i.test(lastDetail) && attempt === 0)
-      continue;
-    break;
-  }
-  return { interpreter: emptyInterpreter, source: 'fallback', error: lastDetail.slice(0, 240) };
+  const out = await callPlannerAi({ env: groqEnv, prompt: INTERPRETER_SYSTEM_PROMPT, schema: interpreterResponseSchema, context, cacheDir, fresh: args.has('--fresh') });
+  if (out.source === 'live')
+    return { interpreter: out.interpreter, source: 'groq' };
+  if (out.source === 'cache')
+    return out;
+  return { interpreter: emptyInterpreter, source: 'fallback', error: out.error };
 }
 
 async function runScenario(scenario, kind) {
@@ -424,7 +362,7 @@ if (suite !== 'short' && suite !== 'full')
 const filtered = selected.filter(s => !idFilter || s.id === idFilter || s.id.startsWith(idFilter));
 const work = limitArg ? filtered.slice(0, limitArg) : filtered;
 
-console.log(`Practice Architect gold eval · ${work.length} conversations · Groq ${useGroq && groqEnv.present ? groqEnv.model : 'off (hints only)'}`);
+console.log(`Practice Architect gold eval · ${work.length} conversations · AI ${useGroq && groqEnv.present ? describeAi(groqEnv) : 'off (hints only)'}`);
 
 const results = [];
 for (const scenario of work) {

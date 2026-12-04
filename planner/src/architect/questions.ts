@@ -573,6 +573,19 @@ export function repairFusionConflicts(p: Plan): Plan {
         next = { ...next, first: { kind: 'human', team: next.first.team || 'reception' } };
     if (next.first.kind === 'human' && !next.first.team)
         next = { ...next, first: { ...next.first, team: 'reception' } };
+    // A short day that closes before lunch ends has no lunch close ("Fridays we close at one", lunch 12:30–1:30).
+    // A day with only a closing time opens with the other weekdays.
+    const weekStart = next.hours.days.slice(0, 5).find(d => d.open && d.start && d.end)?.start || '';
+    const fixedDays = next.hours.days.map(d => {
+        let day = d;
+        if (day.open && !day.start && day.end && weekStart && weekStart < day.end)
+            day = { ...day, start: weekStart };
+        if (day.open && day.end && day.breakStart && day.breakEnd && day.end <= day.breakEnd)
+            day = { ...day, breakStart: '', breakEnd: '' };
+        return day;
+    });
+    if (fixedDays.some((d, i) => d !== next.hours.days[i]))
+        next = { ...next, hours: { ...next.hours, days: fixedDays } };
     return next;
 }
 

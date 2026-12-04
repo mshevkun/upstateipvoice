@@ -425,6 +425,10 @@ export function parseHours(text: string): LocalHint[] {
             hour = 0;
         push('hours.Friday.open', true, friClose[0]);
         push('hours.Friday.end', String(hour).padStart(2, '0') + ':' + min, friClose[0]);
+        // "Open 8 to 5, Fridays we close at one" — Friday still opens with the other weekdays.
+        const weekStart = hints.find(h => /^hours\.(Monday|Tuesday|Wednesday|Thursday)\.start$/.test(h.field_id))?.value;
+        if (weekStart && !hints.some(h => h.field_id === 'hours.Friday.start'))
+            push('hours.Friday.start', weekStart, friClose[0]);
     }
     // "Actually we close at 4, not 5" / "close at 4 instead of 5"
     const endFromClock = (h: number, min: string, meridiem: string) => {

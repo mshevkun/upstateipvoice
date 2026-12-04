@@ -24,6 +24,78 @@ function clock(value: unknown) {
     return minutes === '00' ? hour + ' ' + suffix : hour + ':' + minutes + ' ' + suffix;
 }
 
+const DAY_SHORT: Record<string, string> = { Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri', Saturday: 'Sat', Sunday: 'Sun' };
+
+/** "Mon–Thu 8 AM to 5 PM, Fri 8 AM to 1 PM, Wed closed" from the plan's stated days. */
+function compactHours(plan: Plan) {
+    const days = plan.hours.days;
+    const order: string[] = [];
+    const byKey = new Map<string, number[]>();
+    days.forEach((d, i) => {
+        const key = d.open && d.start && d.end ? clock(d.start) + ' to ' + clock(d.end) : '';
+        if (!key)
+            return;
+        if (!byKey.has(key)) {
+            byKey.set(key, []);
+            order.push(key);
+        }
+        byKey.get(key)!.push(i);
+    });
+    const label = (idx: number[]) => {
+        const contiguous = idx.every((v, k) => k === 0 || v === idx[k - 1] + 1);
+        const names = idx.map(i => DAY_SHORT[days[i].day]);
+        return contiguous && idx.length > 2 ? names[0] + '–' + names[names.length - 1] : names.join(', ');
+    };
+    const open = order.map(key => label(byKey.get(key)!) + ' ' + key);
+    if (!open.length)
+        return '';
+    const weekdaysClosed = days.slice(0, 5).filter(d => d.open === false && d.stated).map(d => DAY_SHORT[d.day]);
+    return open.join('; ') + (weekdaysClosed.length ? '; closed ' + weekdaysClosed.join(' and ') : '');
+}
+
+function cap(text: string) {
+    const t = text.trim();
+    return t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.') : '';
+}
+
+/** A long first message gets a full readback, one short sentence per topic, so the owner can check it at a glance. */
+function fullRecap(accepted: InterpreterUpdate[], plan: Plan) {
+    const set = taken(accepted);
+    const has = (re: RegExp) => Object.keys(set).some(k => re.test(k));
+    const out: string[] = [];
+    const who = identity(set);
+    if (who)
+        out.push(cap(who + (set.name ? ', ' + set.name : '')));
+    else if (set.name)
+        out.push(cap('the practice name ' + set.name));
+    const people = staff(set);
+    if (people.length)
+        out.push(cap(people.join(', ')));
+    if (has(/^hours\.(\w+day|weekdays|preset)/)) {
+        const h = compactHours(plan);
+        if (h)
+            out.push(cap('Phone hours ' + h));
+    }
+    if (set['hours.lunch'] === 'closed') {
+        const d = plan.hours.days.find(x => x.breakStart && x.breakEnd);
+        out.push(cap('phones close for lunch' + (d ? ' ' + clock(d.breakStart) + ' to ' + clock(d.breakEnd) : '')));
+    }
+    else if (set['hours.lunch'] === 'covered')
+        out.push('Someone stays on the phones at lunch.');
+    if (set['policy.ring'] === 'order')
+        out.push('The front phones ring one after another.');
+    else if (set['policy.ring'] === 'together')
+        out.push('The front phones ring together.');
+    for (const bit of answering(set))
+        out.push(cap(bit));
+    if (set['opening.pms'])
+        out.push(cap('scheduling in ' + set['opening.pms']));
+    const more = extras(set).filter(b => !/^(weekdays |phones |weekday phone|phone hours|phones closed for lunch|someone stays|the practice name)/.test(b) && !/\d{1,2}(:\d{2})? (AM|PM) to /.test(b));
+    for (const bit of more.slice(0, 4))
+        out.push(cap(bit));
+    return out.length >= 3 ? 'Here is what I have: ' + out.join(' ') : '';
+}
+
 function taken(updates: InterpreterUpdate[]) {
     const out: Record<string, InterpreterUpdate['value']> = {};
     for (const update of updates)
@@ -70,7 +142,7 @@ function staff(set: Record<string, InterpreterUpdate['value']>) {
     const bits: string[] = [];
     if (set['teams.reception.count'] != null) {
         const n = Number(set['teams.reception.count']);
-        bits.push(n === 0 ? 'no front desk' : n === 1 ? 'one person at the front' : n + ' at the front');
+        bits.push(n === 0 ? 'no front desk' : n === 1 ? 'one person at the front desk' : n + ' people at the front desk');
     }
     if (set['teams.clinical.count'] != null) {
         const n = Number(set['teams.clinical.count']);
@@ -220,9 +292,10 @@ function sentence(bits: string[]) {
     const rest = unique.slice(1);
     if (!rest.length)
         return first.endsWith('.') ? first : first + '.';
+    // Join with commas so facts never run together ("in Beacon one person at the front").
     if (rest.length === 1)
-        return first + ' ' + rest[0] + (rest[0].endsWith('.') ? '' : '.');
-    return first + ' ' + rest.slice(0, -1).join(', ') + ', and ' + rest[rest.length - 1] + '.';
+        return first + ', ' + rest[0] + (rest[0].endsWith('.') ? '' : '.');
+    return first + ', ' + rest.slice(0, -1).join(', ') + ', and ' + rest[rest.length - 1] + '.';
 }
 
 function goldShape(set: Record<string, InterpreterUpdate['value']>, plan: Plan) {
@@ -599,7 +672,13 @@ export function composeAcknowledgement(opts: {
     const groqOk = groq && !thin(groq) && !UNSAFE.test(groq) && !GENERIC.test(groq);
     let specific = summarize(opts.accepted, opts.plan, opts.chip);
     const setCount = opts.accepted.filter(u => u.operation === 'set' && u.value != null && !/notes/.test(u.field_id)).length;
-    if ((opts.userText?.length || 0) > 120 && setCount >= 3) {
+    if ((opts.userText?.length || 0) > 120 && setCount >= 4 && !opts.chip) {
+        // Keep a tailored readback when it already carries the reply; replace a thin one that dropped most of it.
+        const full = fullRecap(opts.accepted, opts.plan);
+        if (full && full.length > (specific || '').length * 1.6)
+            specific = full;
+    }
+    else if ((opts.userText?.length || 0) > 120 && setCount >= 3) {
         const recap = identity(taken(opts.accepted));
         if (recap && specific && !specific.toLowerCase().includes(recap.slice(0, 24).toLowerCase()))
             specific = 'From what you wrote: ' + recap + '. ' + specific;
