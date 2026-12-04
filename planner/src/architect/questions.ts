@@ -736,10 +736,10 @@ function ready(id: string, p: Plan, facts: Record<string, Fact>) {
         return p.policy.urgentKind === 'connect' && p.policy.urgentRoster === 'undecided' && !skipped(facts, 'urgent.roster');
     if (id === 'urgent.miss')
         return p.policy.urgentKind === 'connect' && !p.urgent.backup && !skipped(facts, 'urgent.backup') && !confirmed(facts, 'urgent.backup');
+    // The on-call phone (Follow Me identity) is an install leftover in stillOpen, not a chat question.
+    // An owner who says it in free text ("ring the app on my cell") still sets urgent.device.
     if (id === 'urgent.device')
-        return p.policy.urgentKind === 'connect' && p.urgent.enabled && p.after.kind !== 'assistant'
-            && ringMembers(p, p.urgent.team || 'clinical', true).length === 0
-            && !settled(facts, 'urgent.device');
+        return false;
     if (id === 'numbers.keep')
         return p.policy.opening.numbers === 'undecided' && !settled(facts, 'opening.numbers') && !!p.mode;
     if (id === 'devices.administration.place')

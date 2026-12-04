@@ -1340,7 +1340,7 @@ export function parseRouting(text: string): LocalHint[] {
         add('after.kind', 'assistant', 'ai after hours');
     else if ((/after hours.{0,80}(play information|information(?: recording)?(?: and| then)? hang|information then hang)|play (our |the )?hours and hang|just play our hours|after hours.{0,40}no voicemail|after hours.{0,40}hang up|hang up.{0,40}play (the |our )?hours|play (the |our )?hours.{0,40}hang|dont take a message/.test(t)
         && /after hours|hang up|play (the |our )?hours/.test(t))
-        || (/\b(?:information|info|hours) (?:recording|message|announcement)\b|\brecording (?:with|of) (?:our |the )?hours\b|play (?:a |the )?recording/.test(t)
+        || (/\b(?:information|info|(?<!after[- ])hours) (?:recording|message|announcement)\b|\brecording (?:with|of) (?:our |the )?hours\b|play (?:a |the )?recording/.test(t)
             && /after|clos|night|no mailbox|not (?:a )?(?:vm|voicemail)/.test(t)))
         add('after.kind', 'information', 'after hours information');
     else if ((/after hours.{0,40}(voicemail|message|\bvm\b|mailbox)|next-business-day voicemail|when (we are |they call )?closed.{0,20}(voicemail|message|\bvm\b|mailbox)/.test(t)
