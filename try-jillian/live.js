@@ -24,6 +24,8 @@
   window.addEventListener('hashchange', () => { if (/^#live/.test(location.hash) && asked() !== MODE) location.reload(); });
   const GATEWAY = (cfg.gateway || 'http://localhost:8198').replace(/\/$/, '');
   const RATE = 16000;
+  // She sounds like a real phone call. sound: 'clear' in UPSTATE_LIVE (or ?sound=clear) turns it off.
+  const PHONE = (new URLSearchParams(location.search).get('sound') || cfg.sound || 'phone') !== 'clear';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -56,11 +58,42 @@
         return true;
       }
     }
-    class JxPlay extends AudioWorkletProcessor {
+    /* What a real phone line does: 300-3400 Hz, 8,000 samples a second, G.711 (mu-law) steps. */
+    class PhoneLine {
       constructor() {
-        super(); this.q = []; this.off = 0; this.read = 0; this.wrote = 0; this.frac = 0; this.a = 0; this.b = 0; this.marks = []; this.lv = 0; this.t = 0; this.hold = 0;
+        const bq = (high, hz, q) => {
+          const w = 2 * Math.PI * hz / ${RATE}, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+          const b0 = (high ? 1 + c : 1 - c) / 2 / a0, b1 = (high ? -(1 + c) : 1 - c) / a0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+          let z1 = 0, z2 = 0;
+          return (x) => { const y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b0 * x - a2 * y; return y; };
+        };
+        const steep = () => [0.51, 0.6, 0.9, 2.56].map((q) => bq(false, 3700, q));
+        this.tone = [bq(true, 300, 0.707), bq(false, 3400, 0.707)];
+        this.down = steep(); this.up = steep(); this.odd = false;
+      }
+      code(x) {
+        const s = x < 0 ? -1 : 1, v = Math.min(1, Math.abs(x) * 1.2);
+        const k = Math.round(Math.log(1 + 255 * v) / Math.log(256) * 127) / 127;
+        return s * (Math.pow(256, k) - 1) / 255;
+      }
+      run(p) {
+        const o = new Int16Array(p.length);
+        for (let i = 0; i < p.length; i++) {
+          let x = p[i] / 32768;
+          for (const f of this.tone) x = f(x);
+          for (const f of this.down) x = f(x);
+          let y = this.odd ? 0 : this.code(x) * 2; this.odd = !this.odd;
+          for (const f of this.up) y = f(y);
+          o[i] = Math.max(-1, Math.min(1, y)) * 32767;
+        }
+        return o;
+      }
+    }
+    class JxPlay extends AudioWorkletProcessor {
+      constructor(opt) {
+        super(); this.line = opt?.processorOptions?.phone ? new PhoneLine() : null; this.q = []; this.off = 0; this.read = 0; this.wrote = 0; this.frac = 0; this.a = 0; this.b = 0; this.marks = []; this.lv = 0; this.t = 0; this.hold = 0;
         this.port.onmessage = ({ data: d }) => {
-          if (d.pcm) { const p = new Int16Array(d.pcm); this.q.push(p); this.wrote += p.length; }
+          if (d.pcm) { let p = new Int16Array(d.pcm); if (this.line) p = this.line.run(p); this.q.push(p); this.wrote += p.length; }
           else if (d.mark) this.marks.push([this.wrote, d.mark]);
           else if (d.flush) { this.q = []; this.off = 0; this.read = this.wrote; this.a = this.b = 0; }
         };
@@ -180,7 +213,7 @@
     }
 
     wire() {
-      this.play = new AudioWorkletNode(this.ctx, 'jx-play', { numberOfInputs: 0, outputChannelCount: [1] });
+      this.play = new AudioWorkletNode(this.ctx, 'jx-play', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { phone: PHONE } });
       this.play.connect(this.ctx.destination);
       this.play.port.onmessage = ({ data: d }) => {
         if (d.level != null) this.lv = d.level;
@@ -197,7 +230,9 @@
       if (!on || !this.keys || this.dead) return;
       const src = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
       src.buffer = this.keys; src.loop = true; gain.gain.value = soft ? 0.5 : 1;
-      src.connect(gain).connect(this.ctx.destination);
+      let out = src.connect(gain);
+      if (PHONE) for (const [type, hz] of [['highpass', 300], ['lowpass', 3400], ['lowpass', 3700]]) { const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; out = out.connect(f); }
+      out.connect(this.ctx.destination);
       src.start(0, Math.random() * this.keys.duration);
       this.bed = { src, gain };
     }
