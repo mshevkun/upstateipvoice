@@ -256,8 +256,11 @@
       st.sending = true;
       err('');
       const go = $('[data-go]');
+      const fine = $('[data-form] .us-fine');
+      const fineWas = fine?.textContent || '';
       go.disabled = true;
-      go.textContent = 'Scheduling…';
+      go.textContent = 'Locking that time…';
+      if (fine) fine.textContent = 'Hang tight — this takes a few seconds.';
       const email = st.lead ? st.lead.email : fields.email.value.trim();
       try {
         if (!LIVE) {
@@ -279,6 +282,7 @@
         st.sending = false;
         go.disabled = false;
         go.textContent = 'Confirm meeting';
+        if (fine) fine.textContent = fineWas;
       }
     });
 
