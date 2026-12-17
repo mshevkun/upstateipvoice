@@ -196,7 +196,7 @@ button { font: inherit; }
 /* ---------- missed-call cost ---------- */
 .h-cost { padding: clamp(80px, 10vw, 140px) 0; background: var(--h-bg-2); }
 .h-cost__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: clamp(40px, 7vw, 100px); align-items: center; }
-.h-big { display: block; margin-bottom: 6px; font-size: clamp(80px, 10vw, 140px); line-height: 0.9; letter-spacing: -0.05em; color: var(--h-accent); }
+.h-big { display: block; margin-bottom: 6px; font-size: clamp(64px, 8.5vw, 120px); line-height: 0.9; letter-spacing: -0.05em; color: var(--h-accent); white-space: nowrap; }
 .h-calc { padding: 30px; background: #fff; border-radius: 28px; box-shadow: var(--h-shadow); display: flex; flex-direction: column; gap: 22px; }
 .h-range { display: flex; flex-direction: column; gap: 10px; }
 .h-range span { display: flex; justify-content: space-between; gap: 12px; font-size: 14.5px; color: var(--h-text-2); }

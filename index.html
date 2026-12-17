@@ -23,7 +23,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="/images/favicon-512.png">
   <link rel="apple-touch-icon" href="/images/favicon-192.png">
   <link rel="manifest" href="/site.webmanifest">
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="site.css?v=20261217calc">
   <link rel="stylesheet" href="../try-jillian/schedule.css">
   <link rel="stylesheet" href="../try-jillian/demo.css">
   <link rel="stylesheet" href="../try-jillian/live.css">
@@ -316,17 +316,17 @@
       <div class="h-wrap h-cost__grid">
         <div data-rv>
           <p class="h-eyebrow">The cost of voicemail</p>
-          <h2 id="cost-h" class="h-sec__h h-sec__h--left"><span class="h-big">62%</span>of business calls go unanswered.</h2>
-          <p class="h-lead">Most phone systems never show you that gap. Put in your own numbers and see what it costs your practice.</p>
+          <h2 id="cost-h" class="h-sec__h h-sec__h--left"><span class="h-big">1 in 3</span>calls to a dental office goes unanswered.</h2>
+          <p class="h-lead">And 3 out of 4 callers won’t leave a voicemail. Put in your own numbers and see what it costs your practice.</p>
         </div>
         <form class="h-calc" data-calc data-rv onsubmit="return false">
-          <label class="h-range"><span>Calls you miss in a week <output data-o="miss"></output></span><input type="range" min="1" max="80" value="28" data-i="miss"></label>
+          <label class="h-range"><span>Calls you miss in a week <output data-o="miss"></output></span><input type="range" min="1" max="80" value="30" data-i="miss"></label>
           <label class="h-range"><span>How many are new patients <output data-o="newp"></output></span><input type="range" min="5" max="60" step="5" value="10" data-i="newp"></label>
-          <label class="h-range"><span>What a new patient is worth to you <output data-o="worth"></output></span><input type="range" min="200" max="5000" step="100" value="400" data-i="worth"></label>
+          <label class="h-range"><span>What a new patient is worth to you <output data-o="worth"></output></span><input type="range" min="200" max="5000" step="50" value="850" data-i="worth"></label>
           <div class="h-calc__out">
             <p>Every month, about</p>
             <b data-o="lost">$0</b>
-            <p><span data-o="pts">0</span> new patients reach voicemail instead of a person.</p>
+            <p><span data-o="pts">0</span> new patients who would have booked went to voicemail instead.</p>
           </div>
           <button type="button" class="h-btn h-btn--dark h-btn--full" data-jx-open><i class="h-dot"></i>Hear Jillian answer instead</button>
         </form>
