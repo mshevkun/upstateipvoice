@@ -15,9 +15,9 @@
   const asked = () => {
     const q = new URLSearchParams(location.search).get('live');
     if (location.hash.startsWith('#live-mock') || q === 'mock') return 'mock';
-    // Real calls only when a gateway is configured. Bare #live on the public site stays a replay.
-    if (cfg.gateway && (location.hash === '#live' || q === 'real' || q === '1')) return 'real';
-    return cfg.mode || null;
+    // Real calls need a hosted gateway. #live-mock is always the replay.
+    if (cfg.gateway && (location.hash === '#live' || q === 'real' || q === '1' || cfg.mode === 'real')) return 'real';
+    return cfg.mode === 'mock' ? 'mock' : null;
   };
   const MODE = asked();
   // Typing #live-mock into an open page switches to the replay. #live only switches if a gateway is set.
@@ -88,10 +88,57 @@
     }
     registerProcessor('jx-mic', JxMic); registerProcessor('jx-play', JxPlay);`;
 
+  function loadTurnstile() {
+    if (window.turnstile) return Promise.resolve();
+    if (!cfg.turnstile) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-jx-turnstile]');
+      if (existing) { existing.addEventListener('load', () => resolve()); existing.addEventListener('error', () => reject(new Error('error'))); return; }
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.dataset.jxTurnstile = '1';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('error'));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function personToken() {
+    const sitekey = cfg.turnstile;
+    if (!sitekey) return undefined;
+    await loadTurnstile();
+    if (!window.turnstile) throw new Error('error');
+    return new Promise((resolve, reject) => {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:-9999px;bottom:0';
+      document.body.appendChild(host);
+      let id = null;
+      const done = (err, token) => {
+        try { if (id != null) window.turnstile.remove(id); } catch { /* already gone */ }
+        host.remove();
+        if (err) reject(err);
+        else resolve(token);
+      };
+      id = window.turnstile.render(host, {
+        sitekey,
+        action: 'jillian-call',
+        size: 'invisible',
+        appearance: 'interaction-only',
+        callback: (token) => done(null, token),
+        'error-callback': () => done(new Error('error')),
+        'expired-callback': () => done(new Error('error')),
+      });
+      try { window.turnstile.execute(id); } catch (err) { done(new Error('error')); }
+    });
+  }
+
   class RealCall {
     constructor(onEvent, onPhase) { this.onEvent = onEvent; this.onPhase = onPhase; this.marks = new Map(); this.mid = 0; this.lv = 0; this.dead = false; this.muted = false; }
 
     async start() {
+      const check = await personToken();
+      if (this.dead) return;
       this.onPhase('mic');
       if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) throw new Error('mic_missing');
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -106,16 +153,17 @@
       try { await this.ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
       let session = null;
       try { session = localStorage.getItem('jx-session'); if (!session) { session = crypto.randomUUID(); localStorage.setItem('jx-session', session); } } catch { session = crypto.randomUUID(); }
-      const res = await fetch(`${GATEWAY}/demo/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session }) }).catch(() => null);
+      const res = await fetch(`${GATEWAY}/demo/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session, check }) }).catch(() => null);
       const body = await res?.json().catch(() => null);
       if (!res?.ok || !body?.ticket) throw new Error(body?.reason || 'error');
       if (this.dead) return;
-      await this.connect(body.ticket);
+      await this.connect(body.ticket, session);
     }
 
-    connect(ticket) {
+    connect(ticket, session) {
       return new Promise((resolve, reject) => {
-        const ws = new WebSocket(`${GATEWAY.replace(/^http/, 'ws')}/demo/call?ticket=${encodeURIComponent(ticket)}`);
+        const q = new URLSearchParams({ ticket, session });
+        const ws = new WebSocket(`${GATEWAY.replace(/^http/, 'ws')}/demo/call?${q}`);
         this.ws = ws;
         ws.binaryType = 'arraybuffer';
         let live = false;
