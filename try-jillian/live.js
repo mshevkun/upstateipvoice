@@ -773,7 +773,7 @@
         <div class="jx-endbtns">
           <button type="button" class="jx-pill jx-pill--solid" data-live-app>See it in the app</button>
           <button type="button" class="jx-pill" data-again>Call again</button>
-          <a class="jx-pill" href="https://upstateipvoice.com/review/">Schedule a Call</a>
+          <a class="jx-pill" href="https://upstateipvoice.com/review/">Schedule a demo</a>
         </div></div>`;
       recap.scrollTop = 0;
       api.hint(S.result ? 'The request is under Needs you. The held time is in Calendar, and the whole call is in Calls.' : 'Read the whole call in Calls.');

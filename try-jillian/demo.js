@@ -299,7 +299,7 @@
         <span class="jx-clockpill" data-livebar><i></i><b data-timer>0:00</b><em data-left></em></span>
         <button type="button" class="jx-mute" data-mute aria-pressed="false"><span class="jx-mute__ic">${ic('mic')}</span><span data-mute-t>Mute</span></button>
         <button type="button" class="jx-hang" data-hangup>End call</button>
-        <a class="jx-top__cta" href="${REVIEW_URL}">Schedule a call</a>
+        <a class="jx-top__cta" href="${REVIEW_URL}">Schedule a demo</a>
         <button type="button" class="jx-x" data-jx-close aria-label="Close the demo">${ic('close')}</button>
       </header>
 
@@ -330,7 +330,7 @@
           <div class="jx-parts" data-parts hidden></div>
           <p class="jx-offer">The next 10 practices who switch get 30 days free. Then $599/mo. One new patient covers it.</p>
           <div class="jx-endbtns">
-            <a class="jx-pill jx-pill--solid" href="${REVIEW_URL}">Schedule a call</a>
+            <a class="jx-pill jx-pill--solid" href="${REVIEW_URL}">Schedule a demo</a>
             <button type="button" class="jx-pill" data-again>Make another call</button>
           </div>
         </div>
@@ -1416,7 +1416,7 @@
 })();
 
 /*
- * "Schedule a Call" opens the scheduler in place: a white sheet grows out of the button that was
+ * "Schedule a demo" opens the scheduler in place: a white sheet grows out of the button that was
  * pressed (from the homepage or from inside the demo), and shrinks back into it on close.
  * The scheduler itself is schedule.js; on the live site it books for real, here it's a preview.
  */
