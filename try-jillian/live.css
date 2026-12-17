@@ -205,3 +205,164 @@
   .jx[data-live] .jx-cap__idle .jx-opts { margin-top: 12px; }
   .jx-orb { width: 44px; height: 44px; margin-bottom: 12px; }
 }
+
+/* ---------- phones: one thing on screen at a time (desktop is unchanged) ----------
+ * The call owns the screen. The front desk app is a sheet that slides up when something lands in it.
+ * The doctor's phone is the visitor's own screen, edge to edge, instead of a small phone drawn inside a phone.
+ */
+.jx-hang__ic, .jx-appdone, .jx-appopen { display: none; }
+@media (max-width: 820px) {
+  .jx { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --bar: calc(60px + var(--safe-t)); }
+
+  /* top bar: above every screen, so X always works */
+  .jx-top { position: relative; z-index: 40; flex: none; gap: 8px; height: var(--bar); padding: var(--safe-t) 12px 0 18px; }
+  .jx-top__live { min-width: 0; white-space: nowrap; }
+  .jx-top__prac, .jx-modetag__x { display: none; }
+  .jx-modetag { padding: 5px 11px; font-size: 12.5px; }
+  .jx-x { position: relative; flex: none; width: 40px; height: 40px; }
+  .jx-x::after { content: ''; position: absolute; inset: -8px -10px -8px -2px; }
+  .jx[data-mode='live'][data-stage='live'] .jx-clockpill { min-width: 0; }
+  .jx[data-mode='live'][data-stage='live'] .jx-mute { flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .jx-mute [data-mute-t], .jx-hang__t { display: none; }
+  .jx-hang { flex: none; }
+  .jx[data-stage='live'] .jx-hang { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: #ff453a; color: #fff; }
+  .jx-hang__ic { display: grid; }
+  .jx-hang .jx-ic { width: 19px; height: 19px; stroke-width: 1.8; }
+  .jx-phonebtn, .jx:has(.jx-iph.is-up) .jx-phonebtn { display: none; }
+
+  /* leaving: everything goes at once */
+  .jx { transition: opacity 0.24s ease; }
+  .jx.is-closing { opacity: 0; pointer-events: none; }
+
+  /* every stage fills the screen */
+  .jx .jx-cap, .jx[data-live] .jx-cap { flex: 1; min-height: 0; height: auto; padding: 0 22px calc(22px + var(--safe-b)); place-items: stretch; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .jx[data-stage='recap'] .jx-cap { display: none; }
+  .jx-consent, .jx-sub { text-wrap: balance; }
+  .jx-cap__idle, .jx-cap__ask { justify-content: center; padding-bottom: 6vh; }
+  .jx[data-live] .jx-cap__idle .jx-h, .jx-h { font-size: clamp(30px, 9vw, 38px); line-height: 1.06; }
+  .jx-pill { min-height: 44px; }
+
+  /* on the call: her words in the middle, your answers under your thumb */
+  .jx-cap__live { min-height: 100%; }
+  .jx-siri { flex: none; width: 260px; height: 48px; margin: clamp(8px, 7vh, 64px) 0 clamp(10px, 3vh, 26px); }
+  .jx-prev { min-height: 24px; margin: 0 0 14px; font-size: 16px; line-height: 1.4; text-wrap: balance; }
+  .jx-line { font-size: clamp(23px, 6.7vw, 28px); line-height: 1.24; min-height: 0; }
+  .jx-line.is-long { font-size: clamp(20px, 5.7vw, 24px); line-height: 1.28; }
+  .jx-cap__live .jx-opts--answer { width: 100%; margin: auto 0 0; padding-top: 20px; min-height: 0; flex-direction: column; flex-wrap: nowrap; gap: 10px; }
+  .jx-cap__live .jx-opts--answer:empty { display: none; }
+  .jx-opts--answer .jx-pill { width: 100%; min-height: 54px; padding: 12px 20px; border-radius: 27px; font-size: 17px; line-height: 1.25; }
+  .jx-nudge { justify-content: center; text-align: center; }
+
+  /* a live call also shows what she has understood so far */
+  .jx[data-mode='live'] .jx-siri { height: 38px; margin: 4px 0 8px; }
+  .jx[data-mode='live'] .jx-prev { margin-bottom: 8px; font-size: 15px; }
+  .jx[data-mode='live'] .jx-cap__live .jx-line { min-height: 0; font-size: clamp(19px, 5.4vw, 22px); }
+  .jx-cap__live .jx-know { flex: none; width: 100%; background: rgba(28, 30, 32, 0.72); text-align: left; }
+  .jx-cap__live .jx-know.is-on { margin: auto 0 0; max-height: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+  .jx-cap__live .jx-know h4, .jx-cap__live .jx-kn dd, .jx-cap__live .jx-act[data-state='done'] { color: #fff; }
+  .jx-cap__live .jx-know header span:not(:empty) { background: rgba(95, 212, 222, 0.18); color: #8be4ec; }
+  .jx-cap__live .jx-kn dt, .jx-cap__live .jx-act { color: var(--jx-on-dark-2); }
+  .jx-cap__live .jx-act { border-color: rgba(255, 255, 255, 0.1); }
+  .jx-cap__live .jx-act[data-state='doing'] { color: #8be4ec; }
+  .jx-cap__live .jx-act[data-state='doing'] i::before { border-color: rgba(139, 228, 236, 0.25); border-top-color: #8be4ec; }
+  .jx-cap__live .jx-know .jx-ic { color: #5fe07f; }
+  .jx-cap__live .jx-kn dd:empty::before { background: rgba(255, 255, 255, 0.1); }
+  .jx-cap__live .jx-know ~ .jx-opts--answer { margin-top: 0; }
+  .jx-cap__live .jx-know:not(.is-on) ~ .jx-opts--answer { margin-top: auto; }
+
+  /* the ending: what happened, then one clear next step */
+  .jx-cap__end { justify-content: center; padding: 8px 0; }
+  .jx-cap__end .jx-h { font-size: clamp(36px, 11vw, 46px); }
+  .jx-cap__end .jx-endhint { display: none; }
+  .jx-cap__end .jx-parts { width: 100%; margin-top: 10px; gap: 22px; }
+  .jx-cap__end .jx-parts__h { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--jx-on-dark-2); }
+  .jx-cap__end .jx-parts__row { flex-direction: column; flex-wrap: nowrap; align-self: stretch; gap: 0; border-radius: 22px; background: rgba(28, 30, 32, 0.72); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); overflow: hidden; }
+  .jx-cap__end .jx-part { justify-content: space-between; min-height: 54px; padding: 0 18px; border-radius: 0; background: none; box-shadow: none; font-size: 16.5px; }
+  .jx-cap__end .jx-part + .jx-part { border-top: 1px solid rgba(255, 255, 255, 0.09); }
+  .jx-cap__end .jx-part svg { width: 14px; height: 14px; }
+  .jx-cap__end .jx-offer { margin-top: 18px; font-size: 13.5px; text-wrap: balance; color: var(--jx-on-dark-2); }
+  .jx-appopen { display: inline-flex; }
+  .jx-cap__end .jx-endbtns, .jx-rc .jx-endbtns { width: 100%; flex-direction: column; gap: 10px; margin-top: 22px; }
+  .jx-endbtns .jx-pill { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; font-size: 17px; }
+  .jx-cap__end [data-again] { min-height: 44px; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--jx-on-dark-2); }
+
+  /* the front desk app: a sheet */
+  .jx-devs, .jx.is-open[data-stage] .jx-devs { display: block; position: static; flex: none; height: 0; padding: 0; transform: none; opacity: 1; visibility: visible; pointer-events: auto; }
+  .jx .jx-mac, .jx.is-open .jx-mac { position: absolute; z-index: 25; inset: calc(var(--bar) + 2px) 0 0; width: 100%; height: auto; opacity: 1; visibility: hidden; transform: translateY(102%); transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s 0.5s; }
+  .jx.is-open.is-app .jx-mac { transform: none; visibility: visible; transition: transform 0.62s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s; }
+  .jx-cap, .jx-recap { transition: opacity 0.4s, transform 0.62s cubic-bezier(0.32, 0.72, 0, 1); }
+  .jx.is-open.is-app .jx-cap, .jx.is-open.is-app .jx-recap { opacity: 0; transform: scale(0.94); transition-delay: 0s; }
+  .jx-app { border-radius: 24px 24px 0 0; }
+  .jx-app__top { height: 56px; padding: 0 8px 0 20px; }
+  .jx-app__top .jx-av { display: none; }
+  .jx-appdone { display: block; min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--jx-accent); font-size: 17px; font-weight: 600; cursor: pointer; }
+  .jx-side { padding: 8px 28px 8px 14px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .jx-side button { min-height: 40px; padding: 6px 13px; font-size: 15px; }
+  .jx-main { padding: 20px 16px calc(40px + var(--safe-b)); }
+  .jx-toast { bottom: calc(24px + var(--safe-b)); width: max-content; }
+
+  /* the doctor's phone: this screen, for a moment */
+  .jx .jx-iph, .jx.is-open .jx-iph, .jx[data-mode='live'] .jx-iph { position: absolute; z-index: 30; inset: 0; width: 100% !important; height: auto; max-height: none; padding: 0; background: #060707; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: 1; visibility: hidden; transform: translateY(102%); transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s 0.5s; }
+  .jx.is-open .jx-iph.is-up, .jx[data-mode='live'] .jx-iph.is-up { visibility: visible; transform: none; transition: transform 0.62s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s; }
+  .jx .jx-iph.jx-pat { display: none; }
+  .jx .jx-iph figcaption { position: absolute; z-index: 7; top: calc(var(--bar) + 6px); left: 0; right: 0; margin: 0; text-align: center; font-size: 15px; font-weight: 600; color: #8be4ec; opacity: 1; }
+  .jx .jx-iph .jx-phone, .jx-iph.is-up .jx-phone { flex: 1; width: 100%; height: auto; aspect-ratio: auto; padding: 0; border-radius: 0; box-shadow: none; background: none; animation: none; }
+  .jx-phone__screen { border-radius: 0; }
+  .jx-phone__island, .jx-phone__status, .jx-phone__bar, .jx .jx-phone-x { display: none; }
+  .jx-lock { padding-top: calc(var(--bar) + 46px); }
+  .jx-incall { padding: calc(var(--bar) + 52px) 28px calc(34px + var(--safe-b)); }
+  .jx-incall__who { gap: 6px; }
+  .jx-incall__who small, .jx-incall__who span { font-size: 16px; }
+  .jx-incall__who strong { font-size: 36px; }
+  .jx-incall__left { font-size: 17px; }
+  .jx-incall__ivr { font-size: 16px; line-height: 1.42; text-wrap: balance; }
+  .jx-incall__btns { max-width: 300px; font-size: 15px; }
+  .jx-rb { width: 76px; height: 76px; }
+  .jx-rb .jx-ic { width: 32px; height: 32px; }
+  .jx-keys { --k: clamp(54px, 9.2svh, 76px); grid-template-columns: repeat(3, var(--k)); gap: clamp(8px, 1.6svh, 16px) 24px; }
+  .jx-key { width: var(--k); height: var(--k); font-size: 30px; }
+
+  /* texts and alerts arrive under the top bar, never over X */
+  .jx-banner { top: calc(var(--bar) + 4px); left: 12px; right: 12px; z-index: 35; opacity: 0; visibility: hidden; transform: translateY(-40px) scale(0.94); transition: transform 0.4s var(--jx-ease), opacity 0.25s, visibility 0s 0.4s; }
+  .jx-banner.is-on { opacity: 1; visibility: visible; transform: none; transition: transform 0.55s var(--jx-spring), opacity 0.25s, visibility 0s; }
+  .jx-banner .jx-note__txt { font-size: 14.5px; line-height: 1.35; }
+  .jx-banner .jx-note__txt strong { font-size: 15px; }
+  .jx:has(.jx-iph.is-up) .jx-banner, .jx.is-app .jx-banner { display: none; }
+
+  .jx-recap { inset: var(--bar) 0 0; padding: 14px 18px calc(28px + var(--safe-b)); }
+}
+@media (max-width: 820px) and (max-height: 700px) {
+  .jx-siri { height: 36px; margin: 2px 0 8px; }
+  .jx-cap__end .jx-part { min-height: 46px; }
+  .jx-cap__end .jx-offer { margin-top: 14px; font-size: 13px; }
+  .jx-cap__end .jx-endbtns { margin-top: 16px; gap: 8px; }
+  .jx-cap__end .jx-parts { gap: 14px; }
+  .jx-endbtns .jx-pill { min-height: 48px; }
+  .jx-incall { padding-top: calc(var(--bar) + 34px); padding-bottom: calc(20px + var(--safe-b)); }
+  .jx-incall__who strong { font-size: 28px; }
+  .jx-incall__ivr { font-size: 14.5px; }
+}
+@media (max-width: 820px) {
+  .jx.is-open .jx-cap__idle .jx-pill { animation-delay: calc(0.3s + var(--d, 0ms)); }
+  .jx-callbtn, .jx-callrow .jx-pill { white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .jx-cap__idle .jx-opts .jx-pill { padding: 9px 11px; font-size: 13.5px; }
+  .jx-callbtn { padding-right: 18px; font-size: 16px; gap: 9px; }
+  .jx-callrow .jx-pill { padding: 10px 13px; }
+  .jx-cal__top .jx-cal__d { gap: 4px; padding: 9px 5px 8px; font-size: 11px; }
+  .jx-cal__top .jx-cal__d b { font-size: 13px; }
+  .jx-cal__top, .jx-cal__grid { grid-template-columns: 36px repeat(3, minmax(0, 1fr)); }
+  .jx-cal__hours span { padding-right: 5px; font-size: 9.5px; }
+  .jx-cal__nav { gap: 3px; font-size: 11.5px; white-space: nowrap; }
+}
+@media (max-width: 820px) and (max-height: 600px) {
+  /* the whole ending fits on the shortest phones */
+  .jx-cap__end { padding: 0; }
+  .jx-cap__end .jx-h { font-size: 30px; }
+  .jx-cap__end .jx-parts { gap: 10px; margin-top: 6px; }
+  .jx-cap__end .jx-part { min-height: 44px; font-size: 15.5px; }
+  .jx-cap__end .jx-offer { margin-top: 10px; font-size: 12.5px; line-height: 1.35; }
+  .jx-cap__end .jx-endbtns { margin-top: 12px; gap: 6px; }
+  .jx-endbtns .jx-pill { min-height: 44px; }
+}

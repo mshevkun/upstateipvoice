@@ -295,10 +295,10 @@
     </div>
     <div class="jx-ui" role="dialog" aria-modal="true" aria-label="Try ${NAME} after hours">
       <header class="jx-top">
-        <span class="jx-top__live"><i></i>Live demo · ${PRACTICE}, a sample practice<button type="button" class="jx-top__link" data-reset>Start over</button></span>
+        <span class="jx-top__live"><i></i><span class="jx-top__name">Live demo<span class="jx-top__prac"> · ${PRACTICE}, a sample practice</span></span><button type="button" class="jx-top__link" data-reset>Start over</button></span>
         <span class="jx-clockpill" data-livebar><i></i><b data-timer>0:00</b><em data-left></em></span>
         <button type="button" class="jx-mute" data-mute aria-pressed="false"><span class="jx-mute__ic">${ic('mic')}</span><span data-mute-t>Mute</span></button>
-        <button type="button" class="jx-hang" data-hangup>End call</button>
+        <button type="button" class="jx-hang" data-hangup aria-label="End call"><span class="jx-hang__ic">${ic('end')}</span><span class="jx-hang__t">End call</span></button>
         <a class="jx-top__cta" href="${REVIEW_URL}">Schedule a demo</a>
         <button type="button" class="jx-x" data-jx-close aria-label="Close the demo">${ic('close')}</button>
       </header>
@@ -331,6 +331,7 @@
           <p class="jx-offer">Jillian is free for your first 30 days. After that, from $599/mo. One new patient covers it. Open to the next 10 practices that switch to Upstate.</p>
           <div class="jx-endbtns">
             <a class="jx-pill jx-pill--solid" href="${REVIEW_URL}">Schedule a demo</a>
+            <button type="button" class="jx-pill jx-appopen" data-app-open>See it in the app</button>
             <button type="button" class="jx-pill" data-again>Make another call</button>
           </div>
         </div>
@@ -345,6 +346,7 @@
               <span class="jx-app__search">Search patients, calls and messages</span>
               <span class="jx-app__office">${PRACTICE}</span>
               <span class="jx-av jx-av--sm">FD</span>
+              <button type="button" class="jx-appdone" data-app-close>Done</button>
             </div>
             <div class="jx-app__body">
               <nav class="jx-side" aria-label="Sample app sections">
@@ -604,11 +606,21 @@
   function finish(sid) {
     setTimeout(() => {
       if (sid !== st.sid) return;
-      st.busy = false;
-      showParts();
-      $('[data-endhint]').textContent = lastHint;
-      root.dataset.stage = 'end';
-    }, reduce ? 200 : 1500);
+      const end = () => {
+        st.busy = false;
+        showParts();
+        $('[data-endhint]').textContent = lastHint;
+        root.dataset.stage = 'end';
+      };
+      if (!small.matches || !['book', 'move', 'cancel', 'spanish', 'newpt', 'urgent'].includes(lastKey)) { end(); return; }
+      // Phones: the app slides up with what just landed, then makes way for the ending unless the visitor is using it.
+      appUp(true);
+      setTimeout(() => {
+        if (sid !== st.sid) return;
+        end();
+        if (!appTouched) appUp(false);
+      }, reduce ? 1200 : 4200);
+    }, reduce ? 200 : small.matches ? 300 : 1500);
   }
   function hangUp() {
     live?.stop('caller_hangup');
@@ -619,6 +631,8 @@
     ampT = 0.08;
     askEl.innerHTML = '';
     lc.classList.remove('is-on', 'is-ended');
+    stopRing?.();
+    appUp(false);
     root.dataset.stage = 'idle';
   }
 
@@ -1071,6 +1085,16 @@
 
   /* ---------- the phone ---------- */
   let bannerT; let unread = 0;
+  let stopRing = null; // ends a ringing doctor's phone at once
+  let appTouched = false;
+  /* Phones: the app is a sheet over the call. Wide screens always show it, so this does nothing there. */
+  function appUp(on) {
+    if (on && !small.matches) return;
+    appTouched = false;
+    root.classList.toggle('is-app', on);
+    if (on) $('[data-banner]').classList.remove('is-on');
+  }
+  $('.jx-mac').addEventListener('pointerdown', () => { appTouched = true; });
   function phoneUp(on) {
     iph.classList.toggle('is-up', on);
     if (on) { unread = 0; $('[data-phone-count]').hidden = true; $('[data-banner]').classList.remove('is-on'); }
@@ -1086,6 +1110,7 @@
       const t = target && document.getElementById(target);
       if (!t) return;
       phoneUp(false);
+      if (!st.busy) appUp(true);
       if (view !== 'home') setView('home');
       mainScroll.scrollTo({ top: t.offsetTop - 70, behavior: reduce ? 'auto' : 'smooth' });
       restart(t, 'is-flash');
@@ -1157,7 +1182,9 @@
       st.ring = true;
       phone.classList.add('is-ringing');
       incall.hidden = false;
-      if (small.matches) phoneUp(true);
+      const cap = iph.querySelector('figcaption');
+      const capWas = cap.textContent;
+      if (small.matches) { phoneUp(true); cap.textContent = `You’re ${DOCTOR} now`; }
       const draw = () => {
         if (stage === 'ringing') {
           incall.innerHTML = `
@@ -1181,6 +1208,8 @@
       draw();
       const finishRing = (ok) => {
         clearInterval(t);
+        stopRing = null;
+        if (small.matches) cap.textContent = capWas;
         st.ring = false;
         phone.classList.remove('is-ringing');
         incall.onclick = null;
@@ -1189,11 +1218,11 @@
           draw();
           let s = 1;
           const ct = setInterval(() => { s += 1; const x = incall.querySelector('[data-ctime]'); if (x) x.textContent = `0:${String(s).padStart(2, '0')}`; }, 1000);
-          setTimeout(() => { clearInterval(ct); incall.hidden = true; incall.innerHTML = ''; phoneUp(false); }, reduce ? 400 : 3600);
+          setTimeout(() => { clearInterval(ct); incall.hidden = true; incall.innerHTML = ''; phoneUp(false); }, reduce ? 400 : small.matches ? 2200 : 3600);
         } else {
           incall.hidden = true;
           incall.innerHTML = '';
-          setTimeout(() => phoneUp(false), 700);
+          if (small.matches) phoneUp(false); else setTimeout(() => phoneUp(false), 700);
         }
         resolve(ok);
       };
@@ -1206,6 +1235,7 @@
         if (stage === 'ivr' && b) b.textContent = `${left}s to press 1`;
         if (left <= 0) finishRing(false);
       }, 1000);
+      stopRing = () => finishRing(false);
       incall.onclick = (e) => {
         const b = e.target.closest('[data-ph]');
         if (!b) return;
@@ -1309,6 +1339,7 @@
     mac.style.width = `${Math.round(Math.max(420, Math.min(1180, room, h * 1.95)))}px`;
   }
   addEventListener('resize', fit);
+  let inHistory = false;
   function open() {
     if (!root.hidden && !root.classList.contains('is-closing')) return;
     closeT.forEach(clearTimeout); closeT = [];
@@ -1321,6 +1352,8 @@
     const r = heroRect();
     if (r) { Object.assign(bgv.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px` }); root.classList.add('is-flip'); }
     html.classList.add('jx-lock-scroll', 'jx-lift');
+    // Phones: the back swipe closes the demo instead of leaving the site.
+    if (small.matches && !inHistory) { inHistory = true; history.pushState({ jxDemo: 1 }, ''); }
     tickClocks();
     sizeCanvas();
     fit();
@@ -1333,8 +1366,33 @@
     closeT.push(setTimeout(() => html.classList.add('jx-under'), reduce ? 0 : 650));
     if (!small.matches) closeT.push(setTimeout(() => $(live ? '[data-live-call]' : '[data-go]')?.focus({ preventScroll: true }), reduce ? 0 : 1300));
   }
+  /* Phones: X always leaves, right away, from any screen. Nothing keeps ringing or talking behind the page. */
+  function closeSmall() {
+    if (root.classList.contains('is-closing')) return;
+    closeT.forEach(clearTimeout); closeT = [];
+    root.classList.add('is-closing');
+    html.classList.remove('jx-under', 'jx-lift');
+    const stage = root.dataset.stage;
+    if (st.busy || live?.active?.()) hangUp();
+    root.dataset.stage = stage; // fade out what is on screen, not the start screen
+    if (inHistory) { inHistory = false; if (history.state?.jxDemo) history.back(); }
+    closeT.push(setTimeout(() => {
+      root.hidden = true;
+      root.classList.remove('is-open', 'is-closing');
+      html.classList.remove('jx-lock-scroll');
+      cancelAnimationFrame(raf);
+      phoneUp(false); appUp(false);
+      $('[data-banner]').classList.remove('is-on');
+      $('.jx-cap__idle').classList.remove('is-typing');
+      live?.reset?.();
+      root.dataset.stage = 'idle';
+      lastFocus?.focus?.({ preventScroll: true });
+    }, reduce ? 0 : 260));
+  }
+  addEventListener('popstate', () => { if (inHistory && !root.hidden && !history.state?.jxDemo) { inHistory = false; closeSmall(); } });
   function close() {
     if (root.hidden) return;
+    if (small.matches) { closeSmall(); return; }
     if (live?.active?.()) hangUp();
     closeT.forEach(clearTimeout); closeT = [];
     html.classList.remove('jx-under');
@@ -1373,7 +1431,7 @@
     open();
     // data-jx-open="urgent" opens the stage straight into that call.
     const k = t.dataset.jxOpen;
-    if (k && S[k]) setTimeout(() => { if (!st.busy) runCall(k); }, reduce ? 300 : 1500);
+    if (k && S[k]) closeT.push(setTimeout(() => { if (!st.busy) runCall(k); }, reduce ? 300 : small.matches ? 900 : 1500));
   });
   root.addEventListener('click', (e) => {
     if (e.target.closest('[data-jx-close]')) close();
@@ -1382,6 +1440,8 @@
     else if (e.target.closest('[data-type]')) { $('.jx-cap__idle').classList.add('is-typing'); setTimeout(() => $('[data-say] input').focus(), 60); }
     else if (e.target.closest('[data-untype]')) { $('.jx-cap__idle').classList.remove('is-typing'); }
     else if (e.target.closest('[data-hangup]')) hangUp();
+    else if (e.target.closest('[data-app-open]')) appUp(true);
+    else if (e.target.closest('[data-app-close]')) appUp(false);
     else if (e.target.closest('[data-phone-open]')) phoneUp(true);
     else if (e.target.closest('[data-phone-close]')) phoneUp(false);
     else {
@@ -1409,10 +1469,10 @@
   live = window.UpstateLive?.attach({
     NAME, PRACTICE, DOCTOR, root, $, $$, esc, ic, st, small, reduce, clock, clockShort, wait, restart, slot, at, workday, dayLong, fromMin, toMin,
     prevEl, lineEl, askEl, lc, mainScroll, db: () => db, call: () => curCall,
-    beginCall, endCall, finish, hangUp, heard, setCaller, landCase, urgentFlow, text, push, addVisit, addHandled, dot, refresh, fit, phoneUp, setView,
+    beginCall, endCall, finish, hangUp, heard, setCaller, landCase, urgentFlow, text, push, addVisit, addHandled, dot, refresh, fit, phoneUp, appUp, setView,
     hint: (t) => { lastHint = t; },
   }) || null;
-  window.UpstateDemo = { open, close, call: (k) => { open(); if (S[k]) setTimeout(() => { if (!st.busy) runCall(k); }, reduce ? 300 : 1500); } };
+  window.UpstateDemo = { open, close, call: (k) => { open(); if (S[k]) closeT.push(setTimeout(() => { if (!st.busy) runCall(k); }, reduce ? 300 : 1500)); } };
 })();
 
 /*

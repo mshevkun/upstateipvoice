@@ -420,6 +420,10 @@
     api.DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const know = $('[data-know]'); const pat = $('[data-pat]'); const recap = $('[data-recap]'); const asking = $('[data-asking]');
     const row = $('[data-callrow-live]'); const doc = $('[data-iph]'); const phoneBtn = $('[data-phone-open]');
+    // Phones: what she learns shows on the call itself, because the app is a sheet there.
+    const knowHome = know.nextElementSibling;
+    const placeKnow = () => { if (small.matches) $('[data-ask]').before(know); else knowHome.before(know); };
+    placeKnow(); small.addEventListener('change', placeKnow);
     let src = null; let S = null; let timers = [];
     const later = (fn, ms) => { const t = setTimeout(fn, reduce ? Math.min(ms, 200) : ms); timers.push(t); return t; };
     const on = () => !!S && !S.over;
@@ -444,7 +448,7 @@
     function tag() {
       const real = MODE === 'real' && !!root.dataset.live && (root.dataset.mode === 'live' || !root.dataset.stage || root.dataset.stage === 'idle' || root.dataset.stage === 'asking');
       badge.dataset.real = real ? '1' : '';
-      badge.innerHTML = real ? `${ic('mic')}Real call` : MODE === 'mock' ? 'Replay, not a real call' : 'Scripted, not a real call';
+      badge.innerHTML = real ? `${ic('mic')}Real call` : `<span>${MODE === 'mock' ? 'Replay' : 'Scripted'}<span class="jx-modetag__x">, not a real call</span></span>`;
     }
     new MutationObserver(tag).observe(root, { attributes: true, attributeFilter: ['data-stage', 'data-mode', 'data-live'] });
     function note(text) { const c = $('[data-consent]'); c.textContent = text || CONSENT; c.classList.toggle('is-note', !!text); }
@@ -601,7 +605,7 @@
     }
     /* The words lift off the caption and land in their slot. */
     function fly(value, el, done) {
-      const from = prevEl.getBoundingClientRect(); const to = el.querySelector('dd').getBoundingClientRect(); const box = mainScroll.getBoundingClientRect();
+      const from = prevEl.getBoundingClientRect(); const to = el.querySelector('dd').getBoundingClientRect(); const box = (small.matches ? root : mainScroll).getBoundingClientRect();
       const seen = to.width && to.top >= box.top && to.bottom <= box.bottom && from.width;
       if (reduce || !seen || document.hidden) { done(); return; }
       const g = document.createElement('span');
@@ -828,6 +832,7 @@
         return;
       }
       if (hit('[data-hangup]') && on()) { e.stopPropagation(); src?.send({ type: 'hangup' }); pat.classList.remove('is-up'); if (st.ring) { api.hangUp(); leave(); } else over('caller_hangup'); return; }
+      if (hit('[data-live-app]') && small.matches) { api.appUp(true); return; } // "Done" comes back to the recap
       if (hit('[data-live-app]')) { $('[data-endhint]').textContent = S?.result ? 'Open Calendar, Messages or Calls. It’s all there.' : 'Open Calls to read the whole conversation.'; root.dataset.stage = 'end'; return; }
       if (hit('[data-go]') || hit('[data-type]')) { if (root.dataset.mode) leave(); return; }
       if (hit('[data-again]') && root.dataset.mode) { leave(); return; }

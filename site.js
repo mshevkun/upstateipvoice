@@ -6,8 +6,33 @@
   ready(() => {
     const head = document.querySelector('[data-head]');
     const hero = document.querySelector('.h-hero, .p-hero, .b-hero, .a-hero');
-    const onScroll = () => head.classList.toggle('is-solid', !hero || hero.getBoundingClientRect().bottom < 70);
+    // Phones: once the page moves, the header takes the colour of what is under it (black over black bands, white over white).
+    const small = matchMedia('(max-width: 820px)');
+    const lum = (c) => { const m = c.match(/[\d.]+/g); if (!m || (m[3] !== undefined && +m[3] < 0.5)) return -1; return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; };
+    const darkUnder = () => {
+      const y = head.offsetHeight + 2;
+      for (const el of document.elementsFromPoint(innerWidth / 2, y)) {
+        if (head.contains(el) || el.closest('.jx, .jx-sched, [hidden]')) continue;
+        for (let a = el; a && a !== document.documentElement; a = a.parentElement) { if (a.matches('.theme-black :is(.h-hero, .p-hero, .b-hero, .a-hero)')) return true; if (a.offsetWidth < innerWidth * 0.94) continue; const l = lum(getComputedStyle(a).backgroundColor); if (l >= 0) return l < 0.35; }
+        return false;
+      }
+      return false;
+    };
+    let raf = 0;
+    const onScroll = () => {
+      head.classList.toggle('is-solid', !hero || hero.getBoundingClientRect().bottom < 70);
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const on = small.matches && scrollY > 4;
+        head.classList.toggle('is-moved', on);
+        head.classList.toggle('is-dark', on && darkUnder());
+      });
+    };
     addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll, { passive: true });
+    // Opening and closing the demo or the scheduler moves the page without a scroll event.
+    new MutationObserver(onScroll).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     onScroll();
 
     // Product menu: opens on hover (mouse) or click/Enter; Escape and outside clicks close it.
@@ -42,13 +67,32 @@
     // Scroll story: the step in the middle of the screen drives the phone.
     const steps = [...document.querySelectorAll('.h-sstep')];
     const scrs = [...document.querySelectorAll('.h-story__stick .h-scr')];
-    steps.forEach((s, i) => {
-      const shot = s.querySelector('.h-sstep__shot');
-      if (shot && scrs[i]) shot.innerHTML = `<div class="h-iph"><div class="h-iph__scr"><div class="h-iph__island"></div>${scrs[i].outerHTML}</div></div>`;
-    });
+    const stick = document.querySelector('.h-story__stick');
+    // Phones: the words sit above the pinned phone and change with it as you scroll.
+    let caps = [];
+    if (stick && steps.length) {
+      const box = document.createElement('div');
+      box.className = 'h-story__caps';
+      box.innerHTML = steps.map((s) => `<div class="h-story__cap">${['.h-sstep__t', 'h3', 'p'].map((q) => s.querySelector(q).outerHTML).join('')}</div>`).join('');
+      stick.prepend(box);
+      caps = [...box.children];
+      const frame = stick.querySelector('.h-iph');
+      let r = 0;
+      const rise = () => {
+        r = 0;
+        if (!small.matches) { frame.style.removeProperty('--in'); return; }
+        const top = stick.getBoundingClientRect().top;
+        if (top > innerHeight * 1.2 || top < -innerHeight) return;
+        frame.style.setProperty('--in', reduce ? 1 : Math.max(0, Math.min(1, (innerHeight - top) / (innerHeight * 0.85))).toFixed(3));
+      };
+      const ask = () => { if (!r) r = requestAnimationFrame(rise); };
+      addEventListener('scroll', ask, { passive: true }); addEventListener('resize', ask, { passive: true });
+      rise();
+    }
     const setStep = (i) => {
       steps.forEach((s, k) => s.classList.toggle('is-on', k === i));
       scrs.forEach((s, k) => s.classList.toggle('is-on', k === i));
+      caps.forEach((s, k) => { s.classList.toggle('is-on', k === i); s.classList.toggle('is-past', k < i); });
     };
     setStep(0);
     const so = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) setStep(steps.indexOf(e.target)); }), { rootMargin: '-48% 0px -48% 0px' });
