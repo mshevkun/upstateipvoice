@@ -328,7 +328,7 @@
           <p class="jx-sub">Every call answered, every night. What she can’t finish is waiting for your team in the morning.</p>
           <p class="jx-endhint" data-endhint></p>
           <div class="jx-parts" data-parts hidden></div>
-          <p class="jx-offer">The next 10 practices who switch get 30 days free. Then $599/mo. One new patient covers it.</p>
+          <p class="jx-offer">Jillian is free for your first 30 days. After that, from $599/mo. One new patient covers it. Open to the next 10 practices that switch to Upstate.</p>
           <div class="jx-endbtns">
             <a class="jx-pill jx-pill--solid" href="${REVIEW_URL}">Schedule a demo</a>
             <button type="button" class="jx-pill" data-again>Make another call</button>

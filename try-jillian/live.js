@@ -769,7 +769,7 @@
           <article style="--d:1"><h3>What she did</h3><ol>${steps.join('')}</ol></article>
           <article style="--d:2"><h3>What she sent</h3>${texts.join('') || '<p class="jx-rc__none">No texts sent on this call.</p>'}</article>
         </div>
-        <p class="jx-offer">The next 10 practices who switch get 30 days free. Then $599/mo. One new patient covers it.</p>
+        <p class="jx-offer">Jillian is free for your first 30 days. After that, from $599/mo. One new patient covers it. Open to the next 10 practices that switch to Upstate.</p>
         <div class="jx-endbtns">
           <button type="button" class="jx-pill jx-pill--solid" data-live-app>See it in the app</button>
           <button type="button" class="jx-pill" data-again>Call again</button>

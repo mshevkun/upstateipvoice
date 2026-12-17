@@ -201,7 +201,7 @@
 .jx-top__link { margin-left: 14px; padding: 0; border: 0; background: none; color: var(--jx-on-dark-2); font-size: 13px; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.25); text-underline-offset: 3px; }
 .jx-top__link:hover { color: #fff; }
 .jx-hang:hover { background: rgba(255, 69, 58, 0.24); }
-.jx-offer { margin: 18px auto 0; max-width: 36em; font-size: 14px; line-height: 1.45; color: var(--jx-on-dark-3); }
+.jx-offer { margin: 18px auto 0; max-width: 42em; font-size: 14px; line-height: 1.45; color: var(--jx-on-dark-3); }
 .jx-endbtns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
 
 /* ---------- devices ---------- */
