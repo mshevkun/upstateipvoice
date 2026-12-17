@@ -132,6 +132,16 @@ body {
   color: #fff;
 }
 
+.public-review__offer {
+  margin: 0.7rem auto 0;
+  max-width: 40rem;
+  font-size: 1.05rem;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.62);
+}
+
 .public-review__sub {
   margin: 1.05rem auto 0;
   max-width: none;
@@ -845,6 +855,11 @@ body {
     font-size: clamp(2rem, 8.5vw, 2.6rem);
     line-height: 1.05;
     margin-bottom: 0.65rem;
+  }
+
+  .public-review__offer {
+    max-width: 34ch;
+    font-size: 0.95rem;
   }
 
   .public-review__sub {

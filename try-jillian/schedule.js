@@ -77,6 +77,7 @@
           <aside class="us-info">
             <p class="us-eyebrow">Communications review</p>
             <h1 class="us-h">Choose your time <br>with Upstate.</h1>
+            <p class="us-offer">Includes your first month of Jillian free — next 10 practices who switch.</p>
             <p class="us-sub">Pick a date and time that works for you. That’s all we need to lock it in.</p>
             <ul class="us-facts">
               <li>${IC.clock}45 minutes</li>
