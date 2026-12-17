@@ -40,7 +40,7 @@ button { font: inherit; }
 .h-head { position: fixed; top: 0; left: 0; right: 0; z-index: 50; transition: background 0.35s, box-shadow 0.35s, backdrop-filter 0.35s; }
 .h-head__in { display: flex; align-items: center; gap: 28px; height: 68px; width: min(1280px, 100% - 48px); margin: 0 auto; }
 .h-head__logo img { height: 26px; width: auto; transition: filter 0.3s; }
-.h-nav { display: flex; gap: 26px; margin-left: auto; }
+.h-nav { display: flex; gap: 22px; margin-left: auto; }
 .h-nav a, .h-head__login { font-size: 14.5px; text-decoration: none; opacity: 0.86; transition: opacity 0.2s; }
 .h-nav a:hover, .h-head__login:hover { opacity: 1; }
 .h-head__try { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.3s, color 0.3s; }
