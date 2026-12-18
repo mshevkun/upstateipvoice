@@ -12,6 +12,8 @@
  */
 (() => {
   const cfg = window.UPSTATE_LIVE || {};
+  // Sounds that sit next to this file, wherever the page is.
+  const HERE = new URL('.', document.currentScript?.src || location.href);
   const asked = () => {
     const q = new URLSearchParams(location.search).get('live');
     if (location.hash.startsWith('#live-mock') || q === 'mock') return 'mock';
@@ -26,6 +28,9 @@
   const RATE = 16000;
   // She sounds like a real phone call. sound: 'clear' in UPSTATE_LIVE (or ?sound=clear) turns it off.
   const PHONE = (new URLSearchParams(location.search).get('sound') || cfg.sound || 'phone') !== 'clear';
+  // Her office never goes silent: a quiet room, now and then a coworker far away, the keyboard in the same room.
+  // office: 'off' in UPSTATE_LIVE (or ?office=off) brings back the plain line.
+  const OFFICE = (new URLSearchParams(location.search).get('office') || cfg.office || 'on') !== 'off';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -204,10 +209,10 @@
         ws.onmessage = ({ data }) => {
           if (typeof data !== 'string') { this.play.port.postMessage({ pcm: data }, [data]); return; }
           let ev; try { ev = JSON.parse(data); } catch { return; }
-          if (ev.type === 'connected') { live = true; clearTimeout(late); this.startMic(); resolve(); }
+          if (ev.type === 'connected') { live = true; clearTimeout(late); this.startMic(); this.connected = true; this.room(); resolve(); }
           this.take(ev);
         };
-        ws.onopen = () => { this.wire(); this.loadTyping(); };
+        ws.onopen = () => { this.wire(); this.loadTyping(); this.loadRoom(); };
         ws.onclose = () => { clearTimeout(late); if (!live) reject(new Error('error')); else if (!this.over) this.take({ type: 'ended', reason: 'error' }); };
       });
     }
@@ -222,7 +227,35 @@
     }
     /* The phone's own keyboard recording, while she looks something up. */
     async loadTyping() {
-      try { this.keys = await this.ctx.decodeAudioData(await (await fetch('typing.wav')).arrayBuffer()); } catch { /* the call works without it */ }
+      const get = async (url) => this.ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      try { this.keys = await get(OFFICE ? new URL('typing-room.wav', HERE) : 'typing.wav'); } catch {
+        try { this.keys = await get('typing.wav'); } catch { /* the call works without it */ }
+      }
+    }
+    /* The same line filter the keyboard gets, so everything sounds like one phone. */
+    line(node) {
+      let out = node;
+      if (PHONE) for (const [type, hz] of [['highpass', 300], ['lowpass', 3400], ['lowpass', 3700]]) { const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; out = out.connect(f); }
+      return out;
+    }
+    async loadRoom() {
+      if (!OFFICE) return;
+      try { this.roomBuf = await this.ctx.decodeAudioData(await (await fetch(new URL('office-bed.mp3', HERE))).arrayBuffer()); } catch { return; /* the call works without it */ }
+      this.room();
+    }
+    /* Starts once the call is up and the sound is loaded, whichever comes last. A new place in it every call. */
+    room() {
+      if (!this.roomBuf || !this.connected || this.roomBed || this.dead) return;
+      const src = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
+      src.buffer = this.roomBuf; src.loop = true;
+      gain.gain.setValueAtTime(0, this.ctx.currentTime); gain.gain.linearRampToValueAtTime(1, this.ctx.currentTime + 0.6);
+      this.line(src.connect(gain)).connect(this.ctx.destination);
+      src.start(0, Math.random() * this.roomBuf.duration);
+      this.roomBed = { src, gain };
+    }
+    roomOff() {
+      const r = this.roomBed; this.roomBed = null;
+      if (r) { try { r.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08); r.src.stop(this.ctx.currentTime + 0.5); } catch { /* closed */ } }
     }
     typing(on, soft) {
       const old = this.bed; this.bed = null;
@@ -230,9 +263,7 @@
       if (!on || !this.keys || this.dead) return;
       const src = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
       src.buffer = this.keys; src.loop = true; gain.gain.value = soft ? 0.5 : 1;
-      let out = src.connect(gain);
-      if (PHONE) for (const [type, hz] of [['highpass', 300], ['lowpass', 3400], ['lowpass', 3700]]) { const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; out = out.connect(f); }
-      out.connect(this.ctx.destination);
+      this.line(src.connect(gain)).connect(this.ctx.destination);
       src.start(0, Math.random() * this.keys.duration);
       this.bed = { src, gain };
     }
@@ -272,6 +303,7 @@
     stop() {
       this.dead = true; this.over = true;
       this.typing(false);
+      this.roomOff();
       this.mic?.getTracks().forEach((t) => t.stop()); // the browser's mic light goes off right away
       this.marks.clear();
       this.send({ type: 'hangup' });
