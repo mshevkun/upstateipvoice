@@ -240,6 +240,7 @@
     }
     async loadRoom() {
       if (!OFFICE) return;
+      try { this.clickBuf = await this.ctx.decodeAudioData(await (await fetch(new URL('click-room.wav', HERE))).arrayBuffer()); } catch { /* no clicks */ }
       try { this.roomBuf = await this.ctx.decodeAudioData(await (await fetch(new URL('office-bed.mp3', HERE))).arrayBuffer()); } catch { return; /* the call works without it */ }
       this.room();
     }
@@ -252,6 +253,17 @@
       this.line(src.connect(gain)).connect(this.ctx.destination);
       src.start(0, Math.random() * this.roomBuf.duration);
       this.roomBed = { src, gain };
+    }
+    click(n) {
+      if (!this.clickBuf || !this.roomBed || this.dead) return;
+      // Clicks that land together are spread out like a hand on a mouse: a short pause between them.
+      let at = Math.max(this.ctx.currentTime + 0.05, this.nextClick || 0);
+      for (let i = 0; i < n; i += 1) {
+        const src = this.ctx.createBufferSource(); src.buffer = this.clickBuf;
+        this.line(src).connect(this.ctx.destination);
+        src.start(at); at += 0.2 + Math.random() * 0.06;
+      }
+      this.nextClick = at + 0.35 + Math.random() * 0.3;
     }
     roomOff() {
       const r = this.roomBed; this.roomBed = null;
@@ -278,6 +290,9 @@
 
     /* Her words wait for her voice; everything else shows at once. */
     take(ev) {
+      // Her mouse, when she really does it: a click as she saves the time, another as she sends the request.
+      if (ev.type === 'field_collected' && ev.field === 'time') this.click(1);
+      if (ev.type === 'case_created') this.click(1);
       if (ev.type === 'typing') {
         const turn = this.bedTurn = (this.bedTurn || 0) + 1;
         if (!ev.on) this.typing(false);
