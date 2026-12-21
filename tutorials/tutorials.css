@@ -1,37 +1,69 @@
-/* Tutorials library: one row per lesson, a big poster that opens the player. */
+/* Tutorials library: a section rail on the left, lessons grouped by section on the right. */
 
-.t-hero .p-hero__sub { max-width: 30em; }
-.t-count { margin-top: 26px; display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: rgba(245, 245, 247, 0.6); }
-.t-count i { width: 4px; height: 4px; border-radius: 50%; background: rgba(245, 245, 247, 0.4); }
+.t-page { padding: calc(68px + clamp(40px, 5vw, 64px)) 0 clamp(80px, 9vw, 120px); }
+.t-head { max-width: 40em; }
+.t-head__h { font: 600 clamp(36px, 4vw, 52px)/1.05 var(--h-font-d); letter-spacing: -0.035em; color: var(--h-text); }
+.t-head__sub { margin-top: 12px; font-size: 18px; line-height: 1.5; color: var(--h-text-2); text-wrap: pretty; }
 
-.t-list { display: flex; flex-direction: column; gap: clamp(72px, 9vw, 128px); }
+.t-layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-width: 0; gap: clamp(40px, 5vw, 72px); margin-top: clamp(32px, 4vw, 48px); align-items: start; }
 
-.t-lesson { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 72px); align-items: center; scroll-margin-top: 110px; }
-.t-lesson:nth-child(even) { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.t-lesson:nth-child(even) .t-shot { order: 2; }
+/* Rail */
+.t-rail { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 22px; }
+.t-search { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 12px; background: var(--h-bg-2); color: var(--h-text-3); transition: box-shadow 0.2s; }
+.t-search:focus-within { box-shadow: 0 0 0 2px rgba(1, 100, 112, 0.35); background: #fff; }
+.t-search svg { flex: none; width: 17px; height: 17px; }
+.t-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none; font: 400 15px/1 var(--h-font); color: var(--h-text); }
+.t-search input::placeholder { color: var(--h-text-3); }
+.t-search input::-webkit-search-cancel-button { cursor: pointer; }
+.t-nav { display: flex; flex-direction: column; gap: 18px; }
+.t-nav__group > p { padding: 0 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--h-text-3); }
+.t-nav a { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 10px; color: var(--h-text-2); font-size: 15px; text-decoration: none; transition: background 0.2s, color 0.2s; }
+.t-nav a:hover { background: var(--h-bg-2); color: var(--h-text); }
+.t-nav a.is-on { background: var(--h-accent-soft); color: var(--h-accent); font-weight: 500; }
+.t-nav a span { flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.05); font-size: 12.5px; font-weight: 500; line-height: 22px; text-align: center; color: var(--h-text-3); font-variant-numeric: tabular-nums; }
+.t-nav a.is-on span { background: rgba(1, 100, 112, 0.12); color: var(--h-accent); }
+.t-nav a[hidden] { display: none; }
 
-.t-shot { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #0b0b0c; aspect-ratio: 16 / 9; border-radius: 28px; overflow: hidden; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 30px 70px -30px rgba(0, 0, 0, 0.35); transition: transform 0.5s var(--h-ease), box-shadow 0.5s var(--h-ease); }
+/* Sections */
+.t-sec { scroll-margin-top: 92px; }
+.t-sec + .t-sec { margin-top: clamp(56px, 6vw, 88px); }
+.t-sec[hidden] { display: none; }
+.t-sec__head { display: flex; align-items: baseline; gap: 12px; padding-bottom: 16px; margin-bottom: 28px; border-bottom: 1px solid var(--h-line); }
+.t-sec__head p { font-size: 14px; font-weight: 600; color: var(--h-accent); }
+.t-sec__head h2 { font: 600 26px/1.15 var(--h-font-d); letter-spacing: -0.02em; color: var(--h-text); }
+.t-list { display: flex; flex-direction: column; gap: 40px; }
+
+/* Lesson: picture left, words right. A denser grid can replace this once there are many lessons. */
+.t-lesson { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: clamp(24px, 3vw, 40px); align-items: center; scroll-margin-top: 92px; }
+.t-lesson[hidden] { display: none; }
+.t-lesson.is-flash .t-shot { box-shadow: 0 0 0 3px rgba(1, 100, 112, 0.45), 0 30px 70px -30px rgba(0, 0, 0, 0.35); }
+
+
+.t-shot { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #0b0b0c; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 30px 70px -30px rgba(0, 0, 0, 0.35); transition: transform 0.5s var(--h-ease), box-shadow 0.5s var(--h-ease); }
 .t-shot::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); pointer-events: none; }
 .t-shot img, .t-shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .t-shot video { opacity: 0; transition: opacity 0.5s var(--h-ease); }
 .t-shot.is-looping video { opacity: 1; }
 .t-shot:hover { transform: translateY(-3px); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 40px 90px -34px rgba(0, 0, 0, 0.42); }
 .t-shot:focus-visible { outline: 3px solid rgba(1, 100, 112, 0.55); outline-offset: 6px; }
-.t-play { position: absolute; left: 24px; bottom: 24px; z-index: 2; display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 20px 0 16px; border-radius: 999px; background: rgba(255, 255, 255, 0.92); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); color: #1d1d1f; font: 600 15px/1 var(--h-font); letter-spacing: -0.01em; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.45); transition: transform 0.35s var(--h-ease); }
+.t-play { position: absolute; left: 16px; bottom: 16px; z-index: 2; display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 20px 0 16px; border-radius: 999px; background: rgba(255, 255, 255, 0.92); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); color: #1d1d1f; font: 600 15px/1 var(--h-font); letter-spacing: -0.01em; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.45); transition: transform 0.35s var(--h-ease); }
 .t-play svg { width: 18px; height: 18px; color: var(--h-accent); }
 .t-play small { font-weight: 500; color: var(--h-text-3); font-size: 14px; }
 .t-shot:hover .t-play { transform: scale(1.04); }
 
-.t-copy { max-width: 30em; }
+.t-copy { min-width: 0; }
+.t-copy mark { background: rgba(1, 100, 112, 0.14); color: inherit; border-radius: 3px; padding: 0 1px; }
+.t-empty { padding: 48px 0; font-size: 17px; color: var(--h-text-2); }
+.t-empty a { color: var(--h-accent); }
 .t-num { font-size: 14px; font-weight: 600; color: var(--h-accent); letter-spacing: 0.005em; }
-.t-title { margin-top: 10px; font: 600 clamp(30px, 3.4vw, 44px)/1.06 var(--h-font-d); letter-spacing: -0.03em; color: var(--h-text); text-wrap: balance; }
-.t-blurb { margin-top: 14px; font-size: 19px; line-height: 1.5; color: var(--h-text-2); text-wrap: pretty; }
-.t-path { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--h-line); }
+.t-title { margin-top: 8px; font: 600 clamp(24px, 2.4vw, 30px)/1.12 var(--h-font-d); letter-spacing: -0.03em; color: var(--h-text); text-wrap: balance; }
+.t-blurb { margin-top: 10px; font-size: 16.5px; line-height: 1.5; color: var(--h-text-2); text-wrap: pretty; }
+.t-path { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--h-line); }
 .t-path dt { font-size: 13px; font-weight: 600; color: var(--h-text-3); }
-.t-path dd { margin: 6px 0 0; font-size: 16px; color: var(--h-text); line-height: 1.45; }
+.t-path dd { margin: 4px 0 0; font-size: 15px; color: var(--h-text); line-height: 1.45; }
 .t-path dd span { color: var(--h-text-3); padding: 0 6px; }
-.t-chapters { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 6px; }
-.t-chapters button { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--h-bg-2); color: var(--h-text); font: 500 14px/1 var(--h-font); cursor: pointer; transition: background 0.2s, color 0.2s; }
+.t-chapters { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+.t-chapters button { height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--h-bg-2); color: var(--h-text); font: 500 13.5px/1 var(--h-font); cursor: pointer; transition: background 0.2s, color 0.2s; }
 .t-chapters button:hover { background: var(--h-accent-soft); color: var(--h-accent); }
 .t-chapters button b { font-weight: 500; color: var(--h-text-3); margin-right: 6px; font-variant-numeric: tabular-nums; }
 
@@ -64,15 +96,27 @@
 .t-player__chapters button.is-on { color: #fff; background: rgba(255, 255, 255, 0.16); }
 html.t-lock { overflow: hidden; }
 
+@media (max-width: 1100px) {
+  .t-lesson { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
 @media (max-width: 900px) {
-  .t-lesson, .t-lesson:nth-child(even) { grid-template-columns: 1fr; gap: 28px; }
-  .t-lesson:nth-child(even) .t-shot { order: 0; }
+  .t-page { padding-top: calc(60px + 32px); }
+  .t-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+  .t-rail, .t-main { min-width: 0; }
+  .t-rail { top: 60px; z-index: 5; margin: 0 -18px; padding: 12px 18px; gap: 10px; background: rgba(255, 255, 255, 0.92); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); box-shadow: 0 1px 0 var(--h-line); }
+  .t-nav { flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 0 18px; }
+  .t-nav::-webkit-scrollbar { display: none; }
+  .t-nav__group { display: contents; }
+  .t-nav__group > p { display: none; }
+  .t-nav a { flex: none; min-height: 36px; padding: 0 12px 0 14px; border-radius: 999px; background: var(--h-bg-2); white-space: nowrap; font-size: 14.5px; }
+  .t-sec, .t-lesson { scroll-margin-top: 176px; }
+  .t-sec__head { flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 22px; }
+  .t-sec__head h2 { font-size: 24px; }
   .t-help { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
   .t-shot { border-radius: 20px; }
   .t-play { left: 14px; bottom: 14px; height: 42px; padding: 0 16px 0 12px; font-size: 14px; }
-  .t-blurb { font-size: 17px; }
   .t-player { padding: 12px; }
   .t-player__panel { width: calc(100vw - 24px); }
   .t-player__frame { border-radius: 14px; }
