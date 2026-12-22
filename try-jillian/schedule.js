@@ -282,6 +282,14 @@
     }
     function err(msg) { const e = $('[data-err]'); e.hidden = !msg; e.textContent = msg || ''; }
 
+    // A new booking goes to /booked (the page Google Ads counts as a booked appointment).
+    // Details ride in sessionStorage; the address carries only the date and time.
+    function booked(r) {
+      try { sessionStorage.setItem('upstate_booked', JSON.stringify({ date: st.date, time: st.time, label: r.label || '', meet: r.meet || '', email: r.email || '', at: Date.now() })); } catch { /* private mode: the page falls back to the address */ }
+      st.leaving = true;
+      location.assign(`${opts.bookedUrl || '/booked/'}?d=${st.date}&t=${st.time}`);
+    }
+
     function done({ label, meet, email }) {
       $('[data-done-p]').innerHTML = `Your call is scheduled for<br><strong>${esc(label || `${fmtDay(st.date)} at ${fmtTime(st.time)} ET`)}</strong>.`;
       $('[data-done-s]').innerHTML = email ? `A calendar invite with the meeting link is on its way to <strong>${esc(email)}</strong>.` : '';
@@ -305,7 +313,7 @@
       try {
         if (!LIVE) {
           await new Promise((r) => setTimeout(r, 900));
-          done({ label: `${fmtDay(st.date)} at ${fmtTime(st.time)} ET`, email });
+          booked({ label: `${fmtDay(st.date)} at ${fmtTime(st.time)} ET`, email });
           return;
         }
         const payload = { meeting_date: st.date, meeting_time: st.time };
@@ -313,12 +321,13 @@
         if (planner.sessionId) payload.planner_session_id = planner.sessionId;
         if (!st.lead) Object.entries(fields).forEach(([k, i]) => { payload[k] = i.value; });
         const r = await api(st.token ? `/api/public/review/${st.token}/submit` : '/api/public/review/submit', { method: 'POST', json: payload });
-        done({ label: r.meetingSlotLabel, meet: r.googleMeetLink, email: r.email || email });
+        booked({ label: r.meetingSlotLabel, meet: r.googleMeetLink, email: r.email || email });
       } catch (x) {
         (x.errors || []).forEach((it) => { const f = fields[it.field]; if (f) f.closest('.us-f').classList.add('is-bad'); });
         if ((x.message || '').match(/slot|time|busy|taken/i)) { delete st.cache[st.date]; }
         err(x.message || 'That didn’t go through. Please try again.');
       } finally {
+        if (st.leaving) return; // on the way to /booked: keep the button locked
         st.sending = false;
         go.disabled = false;
         go.textContent = 'Confirm meeting';
