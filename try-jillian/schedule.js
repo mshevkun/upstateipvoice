@@ -284,13 +284,17 @@
     }
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const FINE = 'We’ll send a calendar invite and Google Meet link to your email.';
+    let fineWant = null; let fineTimer = 0;
     function setFine(text) {
-      const f = $('[data-form] .us-fine'); if (!f || f.textContent === text) return;
+      const f = $('[data-form] .us-fine'); if (!f) return;
+      clearTimeout(fineTimer); // a quick answer must not be overwritten by a swap still in flight
+      fineWant = text;
+      if (f.textContent === text) { f.classList.remove('is-swap'); return; }
       if (calm) { f.textContent = text; return; }
       f.classList.add('is-swap');
-      setTimeout(() => { f.textContent = text; f.classList.remove('is-swap'); }, 180);
+      fineTimer = setTimeout(() => { f.textContent = fineWant; f.classList.remove('is-swap'); }, 180);
     }
-    function err(msg) { const e = $('[data-err]'); e.hidden = !msg; e.textContent = msg || ''; }
+    function err(msg) { const e = $('[data-err]'); e.classList.remove('is-note'); e.hidden = !msg; e.textContent = msg || ''; }
 
     // A new booking goes to /booked (the page Google Ads counts as a booked appointment).
     // Details ride in sessionStorage; the address carries only the date and time.
@@ -342,7 +346,19 @@
         if (planner.planId) payload.plan_id = planner.planId;
         if (planner.sessionId) payload.planner_session_id = planner.sessionId;
         if (!st.lead) Object.entries(fields).forEach(([k, i]) => { payload[k] = i.value; });
+        payload.website = form.querySelector('[name="website"]').value; // the server checks the bot trap too
+        payload.form_ms = Date.now() - mountedAt;
         const r = await api(st.token ? `/api/public/review/${st.token}/submit` : '/api/public/review/submit', { method: 'POST', json: payload });
+        if (r.manageLinkSent) {
+          // This email already has a call. The server never moves it from here; the inbox owner got a change link.
+          card.classList.remove('is-locking');
+          err('');
+          const e = $('[data-err]');
+          e.hidden = false;
+          e.classList.add('is-note');
+          e.textContent = `This email already has a call booked with us. We just sent a link to ${email} to change it.`;
+          return;
+        }
         booked({ label: r.meetingSlotLabel, meet: r.googleMeetLink, email: r.email || email });
       } catch (x) {
         (x.errors || []).forEach((it) => { const f = fields[it.field]; if (f) f.closest('.us-f').classList.add('is-bad'); });

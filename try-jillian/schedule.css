@@ -127,6 +127,7 @@
 @keyframes us-nudge { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .us-err { margin-top: 16px; padding: 10px 14px; border-radius: 12px; background: #fff1f1; color: #9f0b18; font-size: 14px; }
 .us-err[hidden] { display: none; }
+.us-err.is-note { background: var(--us-accent-soft); color: var(--us-text); }
 .us-go {
   display: inline-flex; align-items: center; justify-content: center; height: 52px; margin-top: 26px; padding: 0 24px; border: 0; border-radius: 14px;
   background: var(--us-accent); color: #fff; font-size: 16.5px; font-weight: 600; text-decoration: none; cursor: pointer;
