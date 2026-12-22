@@ -51,6 +51,31 @@
     return data;
   }
 
+  // Open times per day, shared by every scheduler on the page so a warm-up request is reused.
+  // A day that fails is never shown as open: the visitor gets a message and Try again instead.
+  const SLOW_MS = 8000;
+  const GIVE_UP_MS = 30000;
+  const days = {};
+  function fetchDay(key, fresh) {
+    if (!fresh && days[key]) return days[key];
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const stop = setTimeout(() => ctl && ctl.abort(), GIVE_UP_MS);
+    const p = fetch(`${API}/api/public/review/availability?date=${key}`, ctl ? { signal: ctl.signal } : {})
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => (d && Array.isArray(d.busySlots) ? d.busySlots : []))
+      .finally(() => clearTimeout(stop));
+    days[key] = p;
+    p.catch(() => { if (days[key] === p) delete days[key]; });
+    return p;
+  }
+  function firstDay() {
+    let d = day0(addDays(new Date(), 1));
+    while (d.getDay() % 6 === 0) d = addDays(d, 1);
+    return toKey(d);
+  }
+  // Start the first day's request before the card is even open (hover, focus or touch on a booking link).
+  function warm() { fetchDay(firstDay()).catch(() => {}); }
+
   function readToken() {
     const q = new URLSearchParams(location.search);
     if (q.get('token')) return q.get('token');
@@ -64,7 +89,7 @@
     const planner = { planId: q.get('plan') || '', sessionId: q.get('s') || '', name: (q.get('name') || '').trim().slice(0, 120) };
     const minDate = day0(addDays(new Date(), 1));
     const maxDate = day0(addDays(new Date(), MAX_DAYS));
-    const st = { token: readToken(), lead: null, date: '', time: '', busy: [], loading: false, step: 'pick', sending: false, view: { y: minDate.getFullYear(), m: minDate.getMonth() }, cache: {} };
+    const st = { token: readToken(), lead: null, date: '', time: '', busy: [], loading: false, slow: false, failed: false, step: 'pick', sending: false, view: { y: minDate.getFullYear(), m: minDate.getMonth() }, cache: {} };
 
     host.classList.add('us');
     host.innerHTML = `
@@ -172,8 +197,14 @@
         return;
       }
       const head = `<p class="us-times__day">${esc(fmtDay(st.date))}</p>`;
+      const retry = '<button type="button" class="us-retry" data-retry>Try again</button>';
+      if (st.failed) {
+        times.innerHTML = `${head}<div class="us-times__note" role="status"><p>We couldn’t load the open times.</p>${retry}</div>`;
+        return;
+      }
       if (st.loading) {
-        times.innerHTML = `${head}<div class="us-times__list is-loading">${Array.from({ length: 8 }, () => '<span class="us-slot us-slot--ghost"></span>').join('')}</div>`;
+        const note = st.slow ? `<div class="us-times__note" role="status"><p>Still loading open times…</p>${retry}</div>` : '';
+        times.innerHTML = `${head}${note}<div class="us-times__list is-loading">${Array.from({ length: st.slow ? 4 : 8 }, () => '<span class="us-slot us-slot--ghost"></span>').join('')}</div>`;
         return;
       }
       const open = SLOTS.filter((s) => !st.busy.includes(s));
@@ -204,21 +235,30 @@
       $('[data-when]').textContent = st.date && st.time ? `${fmtDay(st.date)} at ${fmtTime(st.time)} Eastern` : '';
     }
 
-    async function pickDay(key) {
+    async function pickDay(key, fresh) {
       st.date = key;
       st.time = '';
       renderCal();
       renderPick();
-      if (st.cache[key]) { st.busy = st.cache[key]; renderTimes(); return; }
+      clearTimeout(st.slowTimer);
+      if (st.cache[key] && !fresh) { st.busy = st.cache[key]; st.loading = false; st.failed = false; renderTimes(); return; }
       st.loading = true;
+      st.slow = false;
+      st.failed = false;
       renderTimes();
+      st.slowTimer = setTimeout(() => { if (st.date === key && st.loading) { st.slow = true; renderTimes(); } }, SLOW_MS);
       try {
-        const data = await api(`/api/public/review/availability?date=${key}`);
-        st.busy = data.busySlots || [];
-      } catch { st.busy = []; }
-      st.cache[key] = st.busy;
-      if (st.date !== key) return;
-      st.loading = false;
+        const busy = await fetchDay(key, fresh);
+        st.cache[key] = busy;
+        if (st.date !== key) return;
+        st.busy = busy;
+        st.loading = false;
+      } catch {
+        if (st.date !== key || st.cache[key]) return;
+        st.loading = false;
+        st.failed = true;
+      }
+      clearTimeout(st.slowTimer);
       renderTimes();
     }
 
@@ -290,6 +330,7 @@
       const t = e.target;
       const day = t.closest('[data-day]');
       if (day && !day.disabled) { pickDay(day.dataset.day); return; }
+      if (t.closest('[data-retry]') && st.date) { pickDay(st.date, true); return; }
       const sl = t.closest('[data-slot]');
       if (sl && !sl.disabled) { pickTime(sl.dataset.slot); return; }
       const sh = t.closest('[data-shift]');
@@ -319,9 +360,7 @@
       renderTimes();
       renderPick();
       // Open on the first bookable day so times are on screen right away.
-      let d = minDate;
-      while (d.getDay() % 6 === 0) d = addDays(d, 1);
-      pickDay(toKey(d));
+      pickDay(firstDay());
       if (!st.token || !LIVE) return;
       try {
         const data = await api(`/api/public/review/${st.token}`);
@@ -340,5 +379,5 @@
     return { focus: () => host.querySelector('.us-day.is-on, .us-day:not(:disabled)')?.focus({ preventScroll: true }) };
   }
 
-  window.UpstateSchedule = { mount, LIVE };
+  window.UpstateSchedule = { mount, warm, LIVE };
 })();

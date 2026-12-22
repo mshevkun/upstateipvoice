@@ -1547,6 +1547,16 @@
     if (!fromPop && location.hash === '#schedule') history.back();
   }
 
+  // Ask for the first day's open times as soon as someone heads for a booking link.
+  let warmed = 0;
+  const warm = (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!isReview(a) || Date.now() - warmed < 60000) return;
+    warmed = Date.now();
+    window.UpstateSchedule.warm();
+  };
+  ['pointerover', 'focusin', 'touchstart'].forEach((ev) => document.addEventListener(ev, warm, { passive: true }));
+
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
     if (!isReview(a) || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
