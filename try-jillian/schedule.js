@@ -91,6 +91,7 @@
     const maxDate = day0(addDays(new Date(), MAX_DAYS));
     const st = { token: readToken(), lead: null, date: '', time: '', busy: [], loading: false, slow: false, failed: false, step: 'pick', sending: false, view: { y: minDate.getFullYear(), m: minDate.getMonth() }, cache: {} };
 
+    const mountedAt = Date.now();
     host.classList.add('us');
     host.innerHTML = `
       <header class="us-top">
@@ -138,8 +139,9 @@
                 <label class="us-f"><span>Email</span><input name="email" type="email" autocomplete="email" inputmode="email" required></label>
                 <label class="us-f"><span>Phone <em>optional</em></span><input name="phone" type="tel" autocomplete="tel" inputmode="tel"></label>
               </div>
+              <label class="us-hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
               <p class="us-err" data-err hidden></p>
-              <button type="submit" class="us-go" data-go>Confirm meeting</button>
+              <button type="submit" class="us-go" data-go><span class="us-go__icon" aria-hidden="true"><span class="us-go__spin"></span>${IC.check}</span><span class="us-go__label" data-go-label>Confirm meeting</span></button>
               <p class="us-fine">We’ll send a calendar invite and Google Meet link to your email.</p>
             </form>
             <div class="us-pane us-pane--done" data-done>
@@ -280,6 +282,14 @@
       }
       return ok;
     }
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const FINE = 'We’ll send a calendar invite and Google Meet link to your email.';
+    function setFine(text) {
+      const f = $('[data-form] .us-fine'); if (!f || f.textContent === text) return;
+      if (calm) { f.textContent = text; return; }
+      f.classList.add('is-swap');
+      setTimeout(() => { f.textContent = text; f.classList.remove('is-swap'); }, 180);
+    }
     function err(msg) { const e = $('[data-err]'); e.hidden = !msg; e.textContent = msg || ''; }
 
     // A new booking goes to /booked (the page Google Ads counts as a booked appointment).
@@ -287,7 +297,13 @@
     function booked(r) {
       try { sessionStorage.setItem('upstate_booked', JSON.stringify({ date: st.date, time: st.time, label: r.label || '', meet: r.meet || '', email: r.email || '', at: Date.now() })); } catch { /* private mode: the page falls back to the address */ }
       st.leaving = true;
-      location.assign(`${opts.bookedUrl || '/booked/'}?d=${st.date}&t=${st.time}`);
+      const go = () => location.assign(`${opts.bookedUrl || '/booked/'}?d=${st.date}&t=${st.time}`);
+      if (calm) { go(); return; }
+      card.classList.remove('is-locking');
+      card.classList.add('is-locked');
+      $('[data-go-label]').textContent = 'You’re booked';
+      setFine('');
+      setTimeout(() => { host.classList.add('is-leaving'); setTimeout(go, 280); }, 650);
     }
 
     function done({ label, meet, email }) {
@@ -304,15 +320,21 @@
       st.sending = true;
       err('');
       const go = $('[data-go]');
-      const fine = $('[data-form] .us-fine');
-      const fineWas = fine?.textContent || '';
       go.disabled = true;
-      go.textContent = 'Locking that time…';
-      if (fine) fine.textContent = 'Hang tight — this takes a few seconds.';
+      card.classList.add('is-locking');
+      $('[data-go-label]').textContent = 'Locking that time…';
+      // What the server is doing, in its order: check the slot, make the Meet, send the invite.
+      const steps = [[0, 'Checking the time is still free…'], [2200, 'Creating your Google Meet…'], [4600, 'Sending your calendar invite…']];
+      const stepTimers = steps.map(([ms, text]) => setTimeout(() => setFine(text), ms));
       const email = st.lead ? st.lead.email : fields.email.value.trim();
       try {
+        // Bots: a hidden field people never fill, and no booking within 3 seconds of the card opening.
+        if (form.querySelector('[name="website"]').value || Date.now() - mountedAt < 3000) {
+          await new Promise((r) => setTimeout(r, 1200));
+          throw new Error('That didn’t go through. Please try again.');
+        }
         if (!LIVE) {
-          await new Promise((r) => setTimeout(r, 900));
+          await new Promise((r) => setTimeout(r, 5200));
           booked({ label: `${fmtDay(st.date)} at ${fmtTime(st.time)} ET`, email });
           return;
         }
@@ -327,11 +349,14 @@
         if ((x.message || '').match(/slot|time|busy|taken/i)) { delete st.cache[st.date]; }
         err(x.message || 'That didn’t go through. Please try again.');
       } finally {
-        if (st.leaving) return; // on the way to /booked: keep the button locked
-        st.sending = false;
-        go.disabled = false;
-        go.textContent = 'Confirm meeting';
-        if (fine) fine.textContent = fineWas;
+        stepTimers.forEach(clearTimeout);
+        if (!st.leaving) { // on the way to /booked the button stays locked
+          st.sending = false;
+          go.disabled = false;
+          card.classList.remove('is-locking');
+          $('[data-go-label]').textContent = 'Confirm meeting';
+          setFine(FINE);
+        }
       }
     });
 

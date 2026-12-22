@@ -135,6 +135,31 @@
 .us-go:hover { background: var(--us-accent-hover); }
 .us-go:active { transform: scale(0.98); }
 .us-go:disabled { opacity: 0.6; cursor: default; }
+.us-fine { transition: opacity 0.18s var(--us-ease), transform 0.18s var(--us-ease); }
+.us-fine.is-swap { opacity: 0; transform: translateY(3px); }
+.us-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+/* Booking in progress: the button stays teal, a soft light passes over it, the rest goes quiet. */
+.us-go { position: relative; overflow: hidden; gap: 0; }
+.us-go__icon { display: grid; place-items: center; width: 0; height: 20px; opacity: 0; transition: width 0.35s var(--us-ease), margin 0.35s var(--us-ease), opacity 0.25s; }
+.us-go__icon > * { grid-area: 1 / 1; }
+.us-go__spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; animation: us-spin 0.8s linear infinite; transition: opacity 0.2s, transform 0.3s var(--us-ease); }
+.us-go__icon svg { width: 20px; height: 20px; stroke-dasharray: 26; stroke-dashoffset: 26; opacity: 0; }
+.us-card.is-locking .us-go, .us-card.is-locked .us-go { opacity: 1; }
+.us-card.is-locking .us-go__icon, .us-card.is-locked .us-go__icon { width: 20px; margin-right: 10px; opacity: 1; }
+.us-card.is-locking .us-go::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.18) 50%, transparent 70%); transform: translateX(-100%); animation: us-sweep 1.8s var(--us-ease) infinite; }
+.us-card.is-locked .us-go { background: var(--us-accent); }
+.us-card.is-locked .us-go__spin { opacity: 0; transform: scale(0.4); }
+.us-card.is-locked .us-go__icon svg { opacity: 1; animation: us-draw 0.4s var(--us-ease) 0.1s forwards; }
+.us-card.is-locking .us-fields, .us-card.is-locking .us-lead, .us-card.is-locking .us-back { opacity: 0.45; pointer-events: none; transition: opacity 0.35s var(--us-ease); }
+.us-pick { position: relative; }
+.us-pick::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; box-shadow: inset 0 0 0 1.5px rgba(1, 100, 112, 0.4), 0 0 0 5px rgba(1, 100, 112, 0.07); transition: opacity 0.3s var(--us-ease); }
+.us-card.is-locking .us-pick::after { animation: us-hold 2s var(--us-ease) infinite; }
+.us-card.is-locked .us-pick::after { opacity: 1; animation: none; box-shadow: inset 0 0 0 1.5px var(--us-accent); }
+.us.is-leaving .us-card { opacity: 0; transform: translateY(-8px) scale(0.985); transition: opacity 0.28s var(--us-ease), transform 0.28s var(--us-ease); }
+@keyframes us-spin { to { transform: rotate(360deg); } }
+@keyframes us-sweep { to { transform: translateX(100%); } }
+@keyframes us-hold { 50% { opacity: 1; } }
 .us-fine { margin-top: 12px; font-size: 13px; color: var(--us-text-3); text-align: center; }
 
 /* done */
@@ -202,4 +227,6 @@
 @media (prefers-reduced-motion: reduce) {
   .us *, .us *::before, .us *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; animation-delay: 0s !important; }
   .us-tick svg { stroke-dashoffset: 0; }
+  .us-card.is-locking .us-go::after { display: none; }
+  .us-go__spin { animation-duration: 1.6s !important; animation-iteration-count: infinite !important; }
 }
